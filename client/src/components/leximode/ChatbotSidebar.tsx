@@ -1,0 +1,191 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Send, X, Bot, User, Loader2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+import { useChatStore } from '../../store/useChatStore';
+import { useNotesStore } from '../../store/useNotesStore';
+import { cn } from '../../lib/utils';
+import { v4 as uuidv4 } from 'uuid';
+
+interface ChatbotSidebarProps {
+  documentId: string;
+}
+
+export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
+  const { isOpen, setIsOpen, messages, addMessage, isLoading, setLoading } = useChatStore();
+  const { notes } = useNotesStore();
+  const [input, setInput] = useState('');
+  const [isEmbedding, setIsEmbedding] = useState(false);
+  
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const currentNote = notes.find(n => n.id === documentId);
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Embed document when opened if not embedded yet
+  useEffect(() => {
+    if (isOpen && currentNote) {
+      const embedNote = async () => {
+        try {
+          setIsEmbedding(true);
+          await fetch('http://localhost:5001/api/rag/embed', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ documentId, content: currentNote.content })
+          });
+        } catch (error) {
+          console.error('Embedding failed', error);
+        } finally {
+          setIsEmbedding(false);
+        }
+      };
+      // We don't block the UI strictly, just show a minor indicator if needed
+      embedNote();
+    }
+  }, [isOpen, documentId, currentNote]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || isLoading) return;
+
+    const userMessage = input.trim();
+    setInput('');
+    addMessage({ id: uuidv4(), role: 'user', content: userMessage });
+    setLoading(true);
+
+    try {
+      const response = await fetch('http://localhost:5001/api/rag/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ documentId, query: userMessage })
+      });
+
+      const data = await response.json();
+      
+      if (response.ok) {
+        addMessage({ id: uuidv4(), role: 'assistant', content: data.answer });
+      } else {
+        addMessage({ id: uuidv4(), role: 'assistant', content: "Sorry, I ran into an error processing that." });
+      }
+    } catch (error) {
+      addMessage({ id: uuidv4(), role: 'assistant', content: "Network error connecting to AI engine." });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed top-0 right-0 bottom-0 w-full md:w-[450px] bg-white border-l border-border shadow-2xl z-50 flex flex-col animate-fade-in font-sans">
+      {/* Header */}
+      <div className="p-4 border-b border-border flex justify-between items-center bg-primary/5">
+        <div className="flex items-center">
+          <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center mr-3">
+            <Bot className="w-5 h-5 text-primary" />
+          </div>
+          <div>
+            <h2 className="font-bold text-foreground">Lexi AI</h2>
+            <p className="text-xs text-muted-foreground">
+              {isEmbedding ? 'Reading document...' : 'Ready to help'}
+            </p>
+          </div>
+        </div>
+        <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors">
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-slate-50">
+        {messages.length === 0 && (
+          <div className="text-center text-muted-foreground mt-10">
+            <Bot className="w-12 h-12 mx-auto mb-4 opacity-20" />
+            <p className="text-sm">Ask me to summarize, clarify, or explain anything in this document!</p>
+          </div>
+        )}
+        
+        {messages.map(msg => (
+          <div key={msg.id} className={cn("flex", msg.role === 'user' ? "justify-end" : "justify-start")}>
+            <div className={cn("flex max-w-[90%]", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
+              
+              <div className={cn("w-6 h-6 rounded-full flex shrink-0 items-center justify-center mt-1", 
+                msg.role === 'user' ? "bg-primary text-primary-foreground ml-2" : "bg-primary/20 text-primary mr-2"
+              )}>
+                {msg.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+              </div>
+
+              <div className={cn(
+                "p-4 rounded-2xl text-[15px] leading-relaxed shadow-sm",
+                msg.role === 'user' 
+                  ? "bg-primary text-primary-foreground rounded-tr-none" 
+                  : "bg-white text-slate-800 rounded-tl-none border border-border"
+              )}>
+                <div className={cn(
+                  "markdown-body", 
+                  msg.role === 'user' ? "text-primary-foreground" : ""
+                )}>
+                  <ReactMarkdown 
+                    remarkPlugins={[remarkMath]}
+                    rehypePlugins={[rehypeKatex]}
+                    components={{
+                      p: ({node, ...props}) => <p className="mb-2 last:mb-0" {...props} />,
+                      ul: ({node, ...props}) => <ul className="list-disc pl-4 mb-2 space-y-1" {...props} />,
+                      ol: ({node, ...props}) => <ol className="list-decimal pl-4 mb-2 space-y-1" {...props} />,
+                      li: ({node, ...props}) => <li className="pl-1" {...props} />,
+                      strong: ({node, ...props}) => <strong className="font-semibold" {...props} />
+                    }}
+                  >
+                    {msg.content}
+                  </ReactMarkdown>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        ))}
+        
+        {isLoading && (
+          <div className="flex justify-start">
+            <div className="flex flex-row max-w-[85%]">
+              <div className="w-6 h-6 rounded-full bg-primary/20 text-primary mr-2 flex shrink-0 items-center justify-center mt-1">
+                <Bot className="w-4 h-4" />
+              </div>
+              <div className="p-4 rounded-2xl bg-muted text-foreground rounded-tl-none border border-border">
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+              </div>
+            </div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input */}
+      <div className="p-4 border-t border-border bg-white">
+        <form onSubmit={handleSubmit} className="relative">
+          <input 
+            type="text" 
+            placeholder="Ask a question..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={isLoading || isEmbedding}
+            className="w-full pl-4 pr-12 py-3 bg-muted border-transparent focus:bg-white border rounded-full focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-sm transition-all disabled:opacity-50"
+          />
+          <button 
+            type="submit"
+            disabled={!input.trim() || isLoading || isEmbedding}
+            className="absolute right-1 top-1 bottom-1 w-10 h-10 flex items-center justify-center bg-primary text-primary-foreground rounded-full hover:bg-primary/90 disabled:opacity-50 disabled:hover:bg-primary transition-colors"
+          >
+            <Send className="w-4 h-4 ml-0.5" />
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,108 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Search, Trash2, Edit2, FileText, Calendar } from 'lucide-react';
+import { useNotesStore } from '../store/useNotesStore';
+import { format } from 'date-fns';
+
+export default function MyNotes() {
+  const navigate = useNavigate();
+  const { notes, loadNotes, isInitialized, deleteNote } = useNotesStore();
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!isInitialized) {
+      loadNotes();
+    }
+  }, [isInitialized, loadNotes]);
+
+  const filteredNotes = notes.filter(note => 
+    note.title.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in">
+      <div className="max-w-5xl mx-auto pt-4">
+        
+        <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
+          <button 
+            onClick={() => navigate('/dashboard')}
+            className="flex items-center text-muted-foreground hover:text-foreground transition-colors w-fit"
+          >
+            <ArrowLeft className="w-5 h-5 mr-2" />
+            Back to Dashboard
+          </button>
+          
+          <div className="relative flex-1 max-w-md">
+            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <Search className="w-5 h-5 text-muted-foreground" />
+            </div>
+            <input
+              type="text"
+              placeholder="Search your notes..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-11 pr-4 py-3 bg-white border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm text-foreground placeholder:text-muted-foreground"
+            />
+          </div>
+        </div>
+
+        <h1 className="text-4xl font-bold text-foreground mb-2">My Notes</h1>
+        <p className="text-muted-foreground mb-10 text-lg">
+          {notes.length} {notes.length === 1 ? 'document' : 'documents'} available for reading.
+        </p>
+
+        {notes.length === 0 ? (
+          <div className="bg-white border border-border rounded-3xl p-16 text-center">
+            <FileText className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
+            <h3 className="text-2xl font-bold text-foreground mb-4">No notes yet</h3>
+            <p className="text-muted-foreground mb-8">Upload some study materials to get started.</p>
+            <button 
+              onClick={() => navigate('/upload')}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 px-8 rounded-2xl shadow-md inline-flex items-center"
+            >
+              Upload Notes
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredNotes.map(note => (
+              <div 
+                key={note.id}
+                className="bg-white border border-border rounded-3xl p-6 hover:shadow-lg transition-shadow group flex flex-col h-full"
+              >
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center text-primary/80 bg-primary/10 px-3 py-1 rounded-full">
+                    <Calendar className="w-4 h-4 mr-2" />
+                    <span className="text-sm font-semibold">{format(new Date(note.createdAt), 'MMM d, yyyy')}</span>
+                  </div>
+                  <button 
+                    onClick={() => deleteNote(note.id)}
+                    className="text-muted-foreground hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50 opacity-0 group-hover:opacity-100"
+                    title="Delete Note"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </div>
+                
+                <h3 className="text-2xl font-bold text-foreground mb-3 line-clamp-2" title={note.title}>
+                  {note.title}
+                </h3>
+                
+                <p className="text-muted-foreground line-clamp-3 mb-6 flex-1 text-sm leading-relaxed">
+                  {note.preview}
+                </p>
+                
+                <button 
+                  onClick={() => navigate(`/leximode/${note.id}`)}
+                  className="w-full bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground font-semibold py-3 rounded-xl transition-colors mt-auto"
+                >
+                  READ IN LEXIMODE
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
