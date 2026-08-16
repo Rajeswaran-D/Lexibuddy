@@ -48,7 +48,7 @@ export default function Flashcards() {
     }
 
     try {
-      const response = await fetch('http://localhost:5001/api/rag/flashcards', {
+      const response = await fetch('http://localhost:3001/api/rag/flashcards', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
@@ -83,7 +83,7 @@ export default function Flashcards() {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in flex flex-col">
+    <div className="min-h-screen bg-slate-50 relative overflow-hidden p-4 md:p-6 pb-24 md:pb-6  animate-fade-in flex flex-col">
       <div className="max-w-5xl mx-auto w-full pt-4 flex-1 flex flex-col">
         
         <div className="flex items-center mb-8 gap-4">
@@ -104,7 +104,7 @@ export default function Flashcards() {
         </div>
 
         {cards.length > 0 ? (
-          <div className="bg-white border border-border rounded-3xl p-8 shadow-sm w-full flex flex-col animate-fade-in relative" style={{ minHeight: '500px' }}>
+          <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 shadow-sm w-full flex flex-col animate-fade-in relative" style={{ minHeight: '500px' }}>
              
              <div className="flex justify-between items-center mb-8 border-b pb-4">
                 <h2 className="text-2xl font-bold text-pink-500 flex items-center">
@@ -195,7 +195,7 @@ export default function Flashcards() {
                 placeholder="Search your notes to generate cards..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-4 py-3 bg-white border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-pink-500 shadow-sm text-foreground placeholder:text-muted-foreground"
+                className="w-full pl-11 pr-4 py-3 bg-white/60 backdrop-blur-2xl border border-white/50 rounded-2xl focus:outline-none focus:ring-2 focus:ring-pink-500 shadow-sm text-foreground placeholder:text-muted-foreground"
               />
             </div>
 
@@ -206,7 +206,7 @@ export default function Flashcards() {
             )}
 
             {notes.length === 0 ? (
-              <div className="bg-white border border-border rounded-3xl p-16 text-center">
+              <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
                 <Layers className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
                 <h3 className="text-2xl font-bold text-foreground mb-4">No notes available</h3>
                 <p className="text-muted-foreground mb-8">Upload some study materials first to generate flashcards.</p>
@@ -222,7 +222,7 @@ export default function Flashcards() {
                 {filteredNotes.map(note => (
                   <div 
                     key={note.id}
-                    className="bg-white border border-border rounded-3xl p-6 hover:shadow-lg transition-shadow flex flex-col h-full group"
+                    className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-6 hover:shadow-2xl hover:border-primary/50 hover:-translate-y-2 transition-all duration-300 flex flex-col h-full group"
                   >
                     <div className="flex items-center text-pink-600 bg-pink-100 px-3 py-1 rounded-full w-fit mb-4">
                       <Calendar className="w-4 h-4 mr-2" />

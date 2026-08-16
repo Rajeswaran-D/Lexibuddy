@@ -20,8 +20,13 @@ export default function MyNotes() {
   );
 
   return (
-    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in">
-      <div className="max-w-5xl mx-auto pt-4">
+    <div className="min-h-screen bg-slate-50 relative overflow-hidden p-4 md:p-6 pb-24 md:pb-6  animate-fade-in">
+      {/* Animated Mesh Background */}
+      <div className="fixed top-0 -left-4 w-96 h-96 bg-indigo-400/40 rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob pointer-events-none z-0"></div>
+      <div className="fixed top-0 -right-4 w-96 h-96 bg-violet-400/40 rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob animation-delay-2000 pointer-events-none z-0"></div>
+      <div className="fixed -bottom-8 left-40 w-96 h-96 bg-fuchsia-400/40 rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob animation-delay-4000 pointer-events-none z-0"></div>
+      
+      <div className="relative max-w-5xl mx-auto pt-4 z-10">
         
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
           <button 
@@ -41,7 +46,7 @@ export default function MyNotes() {
               placeholder="Search your notes..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 bg-white border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm text-foreground placeholder:text-muted-foreground"
+              className="w-full pl-11 pr-4 py-3 bg-white/60 backdrop-blur-2xl border border-white/50 rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm text-foreground placeholder:text-muted-foreground"
             />
           </div>
         </div>
@@ -52,7 +57,7 @@ export default function MyNotes() {
         </p>
 
         {notes.length === 0 ? (
-          <div className="bg-white border border-border rounded-3xl p-16 text-center">
+          <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
             <FileText className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
             <h3 className="text-2xl font-bold text-foreground mb-4">No notes yet</h3>
             <p className="text-muted-foreground mb-8">Upload some study materials to get started.</p>
@@ -68,7 +73,7 @@ export default function MyNotes() {
             {filteredNotes.map(note => (
               <div 
                 key={note.id}
-                className="bg-white border border-border rounded-3xl p-6 hover:shadow-lg transition-shadow group flex flex-col h-full"
+                className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-6 hover:shadow-2xl hover:border-primary/50 hover:-translate-y-2 transition-all duration-300 group flex flex-col h-full"
               >
                 <div className="flex justify-between items-start mb-4">
                   <div className="flex items-center text-primary/80 bg-primary/10 px-3 py-1 rounded-full">
@@ -77,7 +82,7 @@ export default function MyNotes() {
                   </div>
                   <button 
                     onClick={() => deleteNote(note.id)}
-                    className="text-muted-foreground hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50 opacity-0 group-hover:opacity-100"
+                    className="text-muted-foreground hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50"
                     title="Delete Note"
                   >
                     <Trash2 className="w-5 h-5" />

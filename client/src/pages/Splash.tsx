@@ -16,11 +16,11 @@ export default function Splash() {
   return (
     <div className="min-h-screen bg-primary flex flex-col items-center justify-center text-primary-foreground animate-fade-in">
       <div className="relative flex flex-col items-center">
-        <div className="p-6 bg-white/10 rounded-3xl backdrop-blur-sm mb-6 animate-pulse">
-          <BookOpen className="w-20 h-20 text-white" strokeWidth={1.5} />
+        <div className="p-4 md:p-6 bg-white/10 rounded-3xl backdrop-blur-sm mb-6 animate-pulse">
+          <BookOpen className="w-16 h-16 md:w-20 md:h-20 text-white" strokeWidth={1.5} />
         </div>
-        <h1 className="text-5xl font-bold tracking-tight mb-2 font-['OpenDyslexic',sans-serif]">LexiLens</h1>
-        <p className="text-primary-foreground/80 text-lg font-medium tracking-wide">
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-2">LexiLens</h1>
+        <p className="text-primary-foreground/80 text-base md:text-lg font-medium tracking-wide">
           Your Adaptive Learning OS
         </p>
         

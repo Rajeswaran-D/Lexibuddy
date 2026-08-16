@@ -42,7 +42,7 @@ export default function QuizMode() {
   const generateQuiz = async (content: string) => {
     try {
       setLoading(true);
-      const res = await fetch('http://localhost:5001/api/quiz/generate', {
+      const res = await fetch('http://localhost:3001/api/quiz/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ documentId: id, content })

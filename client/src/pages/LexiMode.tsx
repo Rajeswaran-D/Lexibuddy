@@ -140,61 +140,69 @@ export default function LexiMode() {
   } as React.CSSProperties;
 
   return (
-    <div className="min-h-screen transition-colors duration-300 pb-32">
-      {/* Top Navigation */}
-      <div className="fixed top-0 left-0 right-0 p-4 flex justify-between items-center bg-background/80 backdrop-blur-md border-b z-40">
+    <div className="min-h-screen transition-colors duration-500 pb-32 bg-slate-50 relative overflow-hidden font-['Outfit']">
+      
+      {/* Decorative reader background */}
+      <div className="fixed top-0 inset-x-0 h-96 bg-gradient-to-b from-indigo-100/50 to-transparent pointer-events-none z-0"></div>
+
+      {/* Top Navigation - Glassmorphism */}
+      <div className="fixed top-0 left-0 right-0 p-3 md:p-4 flex justify-between items-center bg-white/60 backdrop-blur-2xl border-b border-white/50 z-40 shadow-sm">
         <button 
           onClick={() => {
             window.speechSynthesis.cancel();
             settings.setReadAloud(false);
             navigate(-1);
           }}
-          className="flex items-center text-muted-foreground hover:text-foreground transition-colors"
+          className="flex items-center text-muted-foreground hover:text-foreground transition-colors shrink-0"
         >
-          <ArrowLeft className="w-5 h-5 mr-2" />
-          Back
+          <ArrowLeft className="w-5 h-5 md:mr-2" />
+          <span className="hidden md:inline">Back</span>
         </button>
-        <h1 className="font-bold text-foreground truncate max-w-xs md:max-w-md">{note.title}</h1>
+        <h1 className="font-bold text-foreground truncate max-w-[100px] md:max-w-md mx-2">{note.title}</h1>
         
         {/* Right Controls */}
-        <div className="flex gap-3">
+        <div className="flex gap-1.5 md:gap-3 shrink-0">
           <button 
             onClick={() => navigate(`/quiz/${id}`)}
-            className="flex items-center px-5 py-2.5 rounded-full font-bold bg-purple-100 hover:bg-purple-200 text-purple-700 transition-all duration-300 shadow-sm hover:shadow-md border border-purple-200"
+            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-purple-100 hover:bg-purple-200 text-purple-700 transition-all duration-300 shadow-sm hover:shadow-md border border-purple-200"
+            title="Take Quiz"
           >
-            <BrainCircuit className="w-5 h-5 mr-2" /> Take Quiz
+            <BrainCircuit className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Take Quiz</span>
           </button>
           
           <button 
             onClick={() => setChatOpen(true)}
-            className="flex items-center px-5 py-2.5 rounded-full font-bold bg-primary/10 hover:bg-primary/20 text-primary transition-all duration-300 shadow-sm hover:shadow-md border border-primary/20"
+            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-primary/10 hover:bg-primary/20 text-primary transition-all duration-300 shadow-sm hover:shadow-md border border-primary/20"
+            title="Ask AI"
           >
-            <Bot className="w-5 h-5 mr-2" /> Ask AI
+            <Bot className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Ask AI</span>
           </button>
           
           <button 
             onClick={() => settings.setReadAloud(!settings.readAloudEnabled)}
             className={cn(
-              "flex items-center px-5 py-2.5 rounded-full font-bold transition-all duration-300 shadow-sm hover:shadow-md border",
+              "flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold transition-all duration-300 shadow-sm hover:shadow-md border",
               settings.readAloudEnabled 
                 ? "bg-red-100 hover:bg-red-200 text-red-700 border-red-300" 
                 : "bg-background hover:bg-muted text-foreground border-border hover:border-primary/40"
             )}
+            title={settings.readAloudEnabled ? "Stop" : "Read Aloud"}
           >
             {settings.readAloudEnabled ? (
-              <><Square className="w-5 h-5 mr-2" fill="currentColor" /> Stop</>
+              <><Square className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">Stop</span></>
             ) : (
-              <><Play className="w-5 h-5 mr-2" fill="currentColor" /> Read Aloud</>
+              <><Play className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">Read Aloud</span></>
             )}
           </button>
         </div>
       </div>
 
       {/* Reader Content */}
-      <div 
-        className="mx-auto pt-24 px-6 md:px-12 transition-all duration-300 pb-16"
-        style={readerStyles}
-      >
+      <div className="relative z-10 max-w-4xl mx-auto pt-20 md:pt-32 px-4 md:px-0">
+        <div 
+          className="bg-white/80 backdrop-blur-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-100 rounded-3xl p-6 md:p-16 transition-all duration-300 pb-24"
+          style={readerStyles}
+        >
         {paragraphs.map((para, i) => {
           let isH2 = false;
           let isH3 = false;
@@ -224,14 +232,13 @@ export default function LexiMode() {
             wordsWithIndices.push({ word: match[0], charIndex: match.index });
           }
 
-          // Determine playful styles based on paragraph type
           let playfulStyles = "border-l-4 border-transparent pl-4"; // Default
           if (isH2) {
-            playfulStyles = "text-3xl md:text-4xl font-extrabold text-blue-600 border-b-8 border-blue-300 pb-4 mt-12 mb-6 bg-blue-50/50 rounded-t-3xl px-6 pt-4 font-['Comic_Sans_MS',sans-serif]";
+            playfulStyles = "text-3xl md:text-4xl font-extrabold text-blue-600 border-b-4 border-blue-300 pb-2 mt-8 mb-4";
           } else if (isH3) {
-            playfulStyles = "text-2xl md:text-3xl font-bold text-teal-600 border-l-8 border-teal-400 pl-6 py-3 mt-8 mb-4 bg-teal-50/80 rounded-r-2xl font-['Comic_Sans_MS',sans-serif]";
+            playfulStyles = "text-2xl md:text-3xl font-bold text-teal-600 border-l-4 border-teal-400 pl-4 py-1 mt-6 mb-3";
           } else if (isBullet) {
-            playfulStyles = "border-l-4 border-purple-300 pl-6 ml-4 bg-purple-50/30 rounded-r-xl py-2 my-2";
+            playfulStyles = "flex items-start ml-4 md:ml-8 my-2 relative before:content-['•'] before:text-blue-500 before:font-bold before:absolute before:-left-4 before:top-0";
           }
 
           return (
@@ -284,6 +291,7 @@ export default function LexiMode() {
             </p>
           );
         })}
+        </div>
       </div>
 
       {/* Reading Aids */}

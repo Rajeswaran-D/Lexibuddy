@@ -3,6 +3,7 @@ version: '3.8'
 services:
   db:
     image: pgvector/pgvector:pg15
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
@@ -19,6 +20,7 @@ services:
 
   chromadb:
     image: chromadb/chroma:latest
+    restart: unless-stopped
     ports:
       - "8000:8000"
     volumes:

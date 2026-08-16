@@ -42,7 +42,7 @@ export default function Summariser() {
     }
 
     try {
-      const response = await fetch('http://localhost:5001/api/rag/summarize', {
+      const response = await fetch('http://localhost:3001/api/rag/summarize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
@@ -81,7 +81,7 @@ export default function Summariser() {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in flex flex-col">
+    <div className="min-h-screen bg-slate-50 relative overflow-hidden p-4 md:p-6 pb-24 md:pb-6  animate-fade-in flex flex-col">
       <div className="max-w-5xl mx-auto w-full pt-4 flex-1 flex flex-col">
         
         <div className="flex items-center mb-8 gap-4">
@@ -102,7 +102,7 @@ export default function Summariser() {
         </div>
 
         {summary ? (
-          <div className="bg-white border border-border rounded-3xl p-8 shadow-sm flex-1 flex flex-col h-full animate-fade-in">
+          <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 shadow-sm flex-1 flex flex-col h-full animate-fade-in">
              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 pb-6 border-b gap-4">
                 <h2 className="text-3xl font-bold text-primary flex items-center">
                   <FileText className="w-8 h-8 mr-3" />
@@ -147,7 +147,7 @@ export default function Summariser() {
                 placeholder="Search your notes to summarize..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-4 py-3 bg-white border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm text-foreground placeholder:text-muted-foreground"
+                className="w-full pl-11 pr-4 py-3 bg-white/60 backdrop-blur-2xl border border-white/50 rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary shadow-sm text-foreground placeholder:text-muted-foreground"
               />
             </div>
 
@@ -158,7 +158,7 @@ export default function Summariser() {
             )}
 
             {notes.length === 0 ? (
-              <div className="bg-white border border-border rounded-3xl p-16 text-center">
+              <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
                 <FileText className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
                 <h3 className="text-2xl font-bold text-foreground mb-4">No notes available</h3>
                 <p className="text-muted-foreground mb-8">Upload some study materials first to generate summaries.</p>
@@ -174,7 +174,7 @@ export default function Summariser() {
                 {filteredNotes.map(note => (
                   <div 
                     key={note.id}
-                    className="bg-white border border-border rounded-3xl p-6 hover:shadow-lg transition-shadow flex flex-col h-full"
+                    className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-6 hover:shadow-2xl hover:border-primary/50 hover:-translate-y-2 transition-all duration-300 flex flex-col h-full"
                   >
                     <div className="flex items-center text-primary/80 bg-primary/10 px-3 py-1 rounded-full w-fit mb-4">
                       <Calendar className="w-4 h-4 mr-2" />

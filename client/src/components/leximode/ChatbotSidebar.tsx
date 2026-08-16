@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Send, X, Bot, User, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -16,12 +17,13 @@ interface ChatbotSidebarProps {
 export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
   const { isOpen, setIsOpen, messages, addMessage, isLoading, setLoading } = useChatStore();
   const { notes } = useNotesStore();
+  const location = useLocation();
   const [input, setInput] = useState('');
   const [isEmbedding, setIsEmbedding] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const currentNote = notes.find(n => n.id === documentId);
+  const currentNote = location.state?.transientNote || notes.find(n => n.id === documentId);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -34,7 +36,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       const embedNote = async () => {
         try {
           setIsEmbedding(true);
-          await fetch('http://localhost:5001/api/rag/embed', {
+          await fetch('http://localhost:3001/api/rag/embed', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ documentId, content: currentNote.content })
@@ -60,7 +62,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:5001/api/rag/query', {
+      const response = await fetch('http://localhost:3001/api/rag/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ documentId, query: userMessage })
@@ -116,19 +118,19 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
             <div className={cn("flex max-w-[90%]", msg.role === 'user' ? "flex-row-reverse" : "flex-row")}>
               
               <div className={cn("w-6 h-6 rounded-full flex shrink-0 items-center justify-center mt-1", 
-                msg.role === 'user' ? "bg-primary text-primary-foreground ml-2" : "bg-primary/20 text-primary mr-2"
+                msg.role === 'user' ? "bg-primary text-primary-foreground ml-2 mr-2" : "bg-primary/20 text-primary mr-2"
               )}>
                 {msg.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
               </div>
 
               <div className={cn(
-                "p-4 rounded-2xl text-[15px] leading-relaxed shadow-sm",
+                "py-3 px-5 rounded-2xl text-lg leading-relaxed shadow-sm flex items-center",
                 msg.role === 'user' 
-                  ? "bg-primary text-primary-foreground rounded-tr-none" 
-                  : "bg-white text-slate-800 rounded-tl-none border border-border"
+                  ? "bg-primary text-primary-foreground rounded-tr-none text-left" 
+                  : "bg-white text-slate-800 rounded-tl-none border border-border text-left"
               )}>
                 <div className={cn(
-                  "markdown-body", 
+                  "markdown-body w-full", 
                   msg.role === 'user' ? "text-primary-foreground" : ""
                 )}>
                   <ReactMarkdown 
@@ -175,7 +177,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isLoading || isEmbedding}
-            className="w-full pl-4 pr-12 py-3 bg-muted border-transparent focus:bg-white border rounded-full focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-sm transition-all disabled:opacity-50"
+            className="w-full pl-4 pr-12 py-3 bg-muted border-transparent focus:bg-white border rounded-full focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-base transition-all disabled:opacity-50"
           />
           <button 
             type="submit"

@@ -46,10 +46,10 @@ router.post('/embed', async (req, res) => {
       return res.status(200).json({ message: 'Document already embedded' });
     }
 
-    // Split text into chunks optimized for general documents
+    // Split text into chunks optimized for precision
     const splitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 1000,
-      chunkOverlap: 200,
+      chunkSize: 500,
+      chunkOverlap: 100,
     });
     
     const docs = await splitter.createDocuments([content]);
@@ -57,18 +57,22 @@ router.post('/embed', async (req, res) => {
     
     const embedder = await getExtractor();
     
-    const ids = [];
-    const embeddings = [];
-    const metadatas = [];
+    // Process embeddings concurrently for massive speedup
+    const embedPromises = texts.map((text, i) => {
+      return embedder(text, { pooling: 'mean', normalize: true }).then((output: any) => {
+        return {
+          id: `${documentId}-${i}`,
+          embedding: Array.from(output.data) as number[],
+          metadata: { documentId }
+        };
+      });
+    });
 
-    for (let i = 0; i < texts.length; i++) {
-      const output = await embedder(texts[i], { pooling: 'mean', normalize: true });
-      const embeddingArray = Array.from(output.data) as number[];
-      
-      ids.push(`${documentId}-${i}`);
-      embeddings.push(embeddingArray);
-      metadatas.push({ documentId });
-    }
+    const embeddedResults = await Promise.all(embedPromises);
+    
+    const ids = embeddedResults.map(r => r.id);
+    const embeddings = embeddedResults.map(r => r.embedding);
+    const metadatas = embeddedResults.map(r => r.metadata);
     
     await collection.upsert({
       ids,
@@ -99,11 +103,11 @@ router.post('/query', async (req, res) => {
     const queryOutput = await embedder(query, { pooling: 'mean', normalize: true });
     const queryEmbedding = Array.from(queryOutput.data) as number[];
     
-    // Search ChromaDB
+    // Search ChromaDB with higher precision (more results)
     const collection = await getCollection();
     const results = await collection.query({
       queryEmbeddings: [queryEmbedding],
-      nResults: 5,
+      nResults: 8,
       where: { documentId }
     });
     
@@ -123,11 +127,11 @@ router.post('/query', async (req, res) => {
       
       Formatting Rules:
       1. Always use proper Markdown formatting. Use bold text for key terms.
-      2. If explaining steps, use numbered lists or bullet points for clear alignment and readability.
+      2. If explaining steps, use numbered lists or bullet points for clear alignment and readability. Break down complex paragraphs.
       3. CRITICAL: For any mathematical notation, formulas, or variables, YOU MUST use LaTeX formatting. 
          Use $...$ for inline math and $$...$$ for block math.
-      4. STRICT RULE: If the answer is not contained within the Context, you MUST say "I couldn't find the exact answer in this document." Do not attempt to guess or hallucinate.
-      5. Cite specific parts of the context if applicable.
+      4. If the user is just saying hello, greeting you (like "hi", "hello"), or asking a casual question, reply politely.
+      5. If they ask a factual question and the answer is NOT in the Context, you can say "I couldn't find the exact answer in the document, but here is what I know..." and provide a helpful answer based on your general knowledge.
 
       Context:
       {context}
@@ -349,6 +353,58 @@ router.post('/revision/grade', async (req, res) => {
     res.status(200).json({ grades });
   } catch (error: any) {
     console.error('Revision grade error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Route: Companion Chat (Dashboard)
+router.post('/companion', async (req, res) => {
+  try {
+    const { message, history, userContext } = req.body;
+    
+    if (!message) {
+      return res.status(400).json({ error: 'Missing message' });
+    }
+
+    const model = new ChatGoogleGenerativeAI({
+      model: 'gemini-3.5-flash',
+      apiKey: process.env.GEMINI_API_KEY,
+      temperature: 0.7,
+    });
+
+    // Simple prompt for the companion
+    const prompt = PromptTemplate.fromTemplate(`
+      You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiLens.
+      Your goal is to help the user (Scholar) plan their study sessions, track progress, and stay motivated.
+      Keep your answers relatively concise, conversational, and encouraging.
+
+      Here is some context about the user's current study materials and progress:
+      {userContext}
+
+      Chat History:
+      {history}
+
+      User: {message}
+      Lexi:
+    `);
+
+    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
+    
+    // Format history for the prompt
+    let formattedHistory = "";
+    if (history && Array.isArray(history)) {
+      formattedHistory = history.map(h => `${h.role === 'user' ? 'User' : 'Lexi'}: ${h.content}`).join('\n');
+    }
+
+    const answer = await chain.invoke({ 
+      message, 
+      history: formattedHistory,
+      userContext: userContext || "No study materials available yet."
+    });
+    
+    res.status(200).json({ answer });
+  } catch (error: any) {
+    console.error('Companion chat error:', error);
     res.status(500).json({ error: error.message });
   }
 });

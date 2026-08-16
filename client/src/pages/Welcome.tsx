@@ -6,7 +6,7 @@ export default function Welcome() {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 animate-fade-in font-['OpenDyslexic',sans-serif]">
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 animate-fade-in ">
       <div className="max-w-md w-full bg-white rounded-3xl shadow-xl p-10 flex flex-col items-center text-center border border-border">
         <div className="w-20 h-20 bg-primary/10 text-primary rounded-full flex items-center justify-center mb-6">
           <BookOpen className="w-10 h-10" />

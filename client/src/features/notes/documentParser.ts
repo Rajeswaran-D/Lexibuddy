@@ -62,8 +62,9 @@ export const parsePdf = async (file: File): Promise<string> => {
             } else {
                // Normal paragraph continuation or start
                pageText += (pageText.endsWith('\n') ? '' : ' ') + trimmed;
-               // Heuristic: if line ends with a period and has a big gap, maybe start new paragraph
-               if (trimmed.endsWith('.') || trimmed.endsWith(':')) {
+               // Heuristic: if line ends with a period and has a big gap, or ends a thought, maybe start new paragraph
+               // We tighten this rule: only break if it ends with punctuation AND the next word starts with a capital (handled implicitly by the gap)
+               if (trimmed.match(/[.:!?]$/)) {
                  pageText += '\n\n';
                }
             }

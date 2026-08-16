@@ -40,7 +40,7 @@ export default function Revision() {
     if (!note) return;
 
     try {
-      const response = await fetch('http://localhost:5001/api/rag/revision/generate', {
+      const response = await fetch('http://localhost:3001/api/rag/revision/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
@@ -70,7 +70,7 @@ export default function Revision() {
     }));
 
     try {
-      const response = await fetch('http://localhost:5001/api/rag/revision/grade', {
+      const response = await fetch('http://localhost:3001/api/rag/revision/grade', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content, qaPairs })
@@ -91,7 +91,7 @@ export default function Revision() {
   const maxScore = questions.length * 10;
 
   return (
-    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in flex flex-col">
+    <div className="min-h-screen bg-slate-50 relative overflow-hidden p-4 md:p-6 pb-24 md:pb-6  animate-fade-in flex flex-col">
       <div className="max-w-5xl mx-auto w-full pt-4 flex-1 flex flex-col">
         
         <div className="flex items-center mb-8 gap-4">
@@ -216,7 +216,7 @@ export default function Revision() {
                 placeholder="Search your notes to revise..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-11 pr-4 py-3 bg-white border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-sm text-foreground placeholder:text-muted-foreground"
+                className="w-full pl-11 pr-4 py-3 bg-white/60 backdrop-blur-2xl border border-white/50 rounded-2xl focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-sm text-foreground placeholder:text-muted-foreground"
               />
             </div>
 
@@ -227,7 +227,7 @@ export default function Revision() {
             )}
 
             {notes.length === 0 ? (
-              <div className="bg-white border border-border rounded-3xl p-16 text-center">
+              <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
                 <BookOpenCheck className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
                 <h3 className="text-2xl font-bold text-foreground mb-4">No notes available</h3>
                 <p className="text-muted-foreground mb-8">Upload some study materials first to start revising.</p>
@@ -243,7 +243,7 @@ export default function Revision() {
                 {filteredNotes.map(note => (
                   <div 
                     key={note.id}
-                    className="bg-white border border-border rounded-3xl p-6 hover:shadow-lg transition-shadow flex flex-col h-full group"
+                    className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-6 hover:shadow-2xl hover:border-primary/50 hover:-translate-y-2 transition-all duration-300 flex flex-col h-full group"
                   >
                     <div className="flex items-center text-cyan-600 bg-cyan-100 px-3 py-1 rounded-full w-fit mb-4">
                       <Calendar className="w-4 h-4 mr-2" />

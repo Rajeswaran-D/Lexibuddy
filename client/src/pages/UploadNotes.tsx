@@ -49,8 +49,8 @@ export default function UploadNotes() {
   };
 
   return (
-    <div className="min-h-screen bg-background p-6 font-['OpenDyslexic',sans-serif] animate-fade-in">
-      <div className="max-w-3xl mx-auto pt-4">
+    <div className="min-h-screen bg-background p-4 md:p-6 animate-fade-in pb-24 md:pb-6">
+      <div className="max-w-3xl mx-auto pt-2 md:pt-4">
         
         <button 
           onClick={() => navigate('/dashboard')}
@@ -60,8 +60,8 @@ export default function UploadNotes() {
           Back to Dashboard
         </button>
 
-        <h1 className="text-4xl font-bold text-foreground mb-2">Upload Notes</h1>
-        <p className="text-muted-foreground mb-10 text-lg">
+        <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-2">Upload Notes</h1>
+        <p className="text-muted-foreground mb-6 md:mb-10 text-base md:text-lg">
           Upload your PDFs, Images, or Text files to read them in LexiMode.
         </p>
         
@@ -72,7 +72,7 @@ export default function UploadNotes() {
         )}
 
         <div 
-          className={`border-4 border-dashed rounded-3xl p-16 text-center transition-all ${
+          className={`border-4 border-dashed rounded-3xl p-8 md:p-16 text-center transition-all ${
             isDragging ? 'border-primary bg-primary/5 scale-[1.02]' : 'border-border bg-white hover:border-primary/50'
           }`}
           onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
