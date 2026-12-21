@@ -143,7 +143,7 @@ router.post('/query', async (req: AuthenticatedRequest, res) => {
     const model = createGeminiModel(0.2);
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI teaching assistant built into LexiLens, a professional study platform.
+      You are an expert AI teaching assistant built into LexiBuddy, a professional study platform.
       Your primary goal is to provide highly precise and accurate answers strictly based on the provided Context.
       
       Formatting Rules:
@@ -187,7 +187,7 @@ router.post('/summarize', async (req, res) => {
     const model = createGeminiModel(0.3);
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI built into LexiLens, tasked with creating a highly effective, structured summary of the provided text.
+      You are an expert AI built into LexiBuddy, tasked with creating a highly effective, structured summary of the provided text.
       
       Formatting Rules:
       1. Always use proper Markdown formatting. Use bold text for key terms.
@@ -225,7 +225,7 @@ router.post('/flashcards', async (req, res) => {
     const model = createGeminiModel(0.3);
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI built into LexiLens, tasked with creating study flashcards from the provided text.
+      You are an expert AI built into LexiBuddy, tasked with creating study flashcards from the provided text.
       
       Extract exactly 10 key concepts or important facts from the text.
       Format the response strictly as a JSON array of objects, where each object has a "question" (string) and an "answer" (string).
@@ -279,7 +279,7 @@ router.post('/revision/generate', async (req, res) => {
     const model = createGeminiModel(0.5);
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI professor built into LexiLens.
+      You are an expert AI professor built into LexiBuddy.
       Based on the provided text, generate exactly 3 challenging short-answer questions.
       These questions should test the user's deep understanding of the core concepts, not just trivia.
       
@@ -343,7 +343,7 @@ router.post('/revision/grade', async (req, res) => {
       .join('\n\n');
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI professor built into LexiLens.
+      You are an expert AI professor built into LexiBuddy.
       You are grading a student's mock exam based on the source text.
       
       Source Text:
@@ -416,7 +416,7 @@ router.post('/companion', async (req: AuthenticatedRequest, res) => {
     const model = createGeminiModel(0.7);
 
     const prompt = PromptTemplate.fromTemplate(`
-      You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiLens.
+      You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiBuddy.
       Your goal is to help the user ({userName}) plan their study sessions, track progress, and stay motivated.
       Keep your answers relatively concise, conversational, and encouraging.
 

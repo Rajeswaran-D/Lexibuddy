@@ -15,7 +15,7 @@ export default function Welcome() {
         </div>
 
         <h1 className="text-3xl font-bold text-foreground mb-4">
-          Welcome to LexiLens
+          Welcome to LexiBuddy
         </h1>
 
         <p className="text-muted-foreground mb-10 text-lg leading-relaxed">

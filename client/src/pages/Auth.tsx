@@ -52,7 +52,7 @@ export default function Auth() {
           <div className="w-16 h-16 bg-primary/10 text-primary rounded-2xl flex items-center justify-center mb-4">
             <BookOpen className="w-8 h-8" />
           </div>
-          <h1 className="text-3xl font-extrabold text-slate-900">LexiLens</h1>
+          <h1 className="text-3xl font-extrabold text-slate-900">LexiBuddy</h1>
           <p className="text-slate-500 mt-1 text-sm">
             {mode === 'login'
               ? 'Sign in to sync your notes and study progress'

@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Play, Square, Bot, BrainCircuit } from 'lucide-react';
+import { ArrowLeft, Play, Square, RotateCcw, Bot, BrainCircuit } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
 import { useLexiModeStore } from '../store/useLexiModeStore';
 import LexiToolbar from '../components/leximode/LexiToolbar';
@@ -9,6 +9,16 @@ import ReadingRuler from '../components/leximode/ReadingRuler';
 import { useChatStore } from '../store/useChatStore';
 import ChatbotSidebar from '../components/leximode/ChatbotSidebar';
 import { cn } from '../lib/utils';
+
+function sanitizeParagraph(para: string): string {
+  let displayPara = para;
+  if (displayPara.startsWith('## ')) displayPara = displayPara.substring(3);
+  else if (displayPara.startsWith('### ')) displayPara = displayPara.substring(4);
+
+  return displayPara
+    ? displayPara.replace(/^#+\s+/g, '').replace(/^[•\-*]\s+/g, '').replace(/[*_~`]/g, '').trim()
+    : '';
+}
 
 export default function LexiMode() {
   const { id } = useParams();
@@ -26,21 +36,29 @@ export default function LexiMode() {
   );
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
   const [playingWordIndex, setPlayingWordIndex] = useState<{ p: number; charIndex: number } | null>(null);
+  const [hasPausedPosition, setHasPausedPosition] = useState(false);
+
+  const resumePositionRef = useRef<{ p: number; charIndex: number }>({ p: 0, charIndex: 0 });
+  const speechRunIdRef = useRef(0);
 
   // Stop TTS and reset readAloudEnabled when leaving the page
   useEffect(() => {
     return () => {
+      speechRunIdRef.current++;
       window.speechSynthesis.cancel();
       useLexiModeStore.getState().setReadAloud(false);
     };
   }, []);
 
+  // Reset resume position when switching to a different note
   useEffect(() => {
-    if (!settings.readAloudEnabled) {
-      window.speechSynthesis.cancel();
-      setPlayingWordIndex(null);
-    }
-  }, [settings.readAloudEnabled]);
+    speechRunIdRef.current++;
+    window.speechSynthesis.cancel();
+    useLexiModeStore.getState().setReadAloud(false);
+    resumePositionRef.current = { p: 0, charIndex: 0 };
+    setPlayingWordIndex(null);
+    setHasPausedPosition(false);
+  }, [id]);
 
   useEffect(() => {
     if (!isInitialized) loadNotes();
@@ -81,33 +99,43 @@ export default function LexiMode() {
     ttsRateRef.current = settings.ttsRate;
   }, [settings.ttsRate]);
 
-  // TTS Engine - reads latest paragraphs/rate via refs so changes take effect cleanly
-  const playFrom = useCallback((pIndex: number) => {
+  // TTS Engine - resumes from exact word offset and guards against stale callbacks
+  const playFrom = useCallback((pIndex: number, startCharIndex = 0) => {
+    const runId = ++speechRunIdRef.current;
     window.speechSynthesis.cancel();
     const list = paragraphsRef.current;
 
     if (pIndex >= list.length) {
-      useLexiModeStore.getState().setReadAloud(false);
+      resumePositionRef.current = { p: 0, charIndex: 0 };
+      setHasPausedPosition(false);
       setPlayingWordIndex(null);
+      useLexiModeStore.getState().setReadAloud(false);
       return;
     }
 
-    let displayPara = list[pIndex];
-    if (displayPara.startsWith('## ')) displayPara = displayPara.substring(3);
-    else if (displayPara.startsWith('### ')) displayPara = displayPara.substring(4);
-
-    const sanitizedText = displayPara
-      ? displayPara.replace(/^#+\s+/g, '').replace(/^[•\-*]\s+/g, '').replace(/[*_~`]/g, '').trim()
-      : '';
-
+    const sanitizedText = sanitizeParagraph(list[pIndex]);
     if (!sanitizedText) {
-      playFrom(pIndex + 1);
+      playFrom(pIndex + 1, 0);
       return;
     }
 
-    setPlayingWordIndex({ p: pIndex, charIndex: 0 });
+    let safeStart = Math.max(0, Math.min(startCharIndex, sanitizedText.length));
+    // Snap backward to word boundary so resume never starts mid-word
+    while (safeStart > 0 && safeStart < sanitizedText.length && !/\s/.test(sanitizedText[safeStart - 1])) {
+      safeStart--;
+    }
 
-    const utterance = new SpeechSynthesisUtterance(sanitizedText);
+    const textToSpeak = sanitizedText.slice(safeStart);
+    if (!textToSpeak.trim()) {
+      playFrom(pIndex + 1, 0);
+      return;
+    }
+
+    resumePositionRef.current = { p: pIndex, charIndex: safeStart };
+    setPlayingWordIndex({ p: pIndex, charIndex: safeStart });
+    setHasPausedPosition(pIndex > 0 || safeStart > 0);
+
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
     utterance.rate = ttsRateRef.current;
     utterance.volume = 1;
 
@@ -117,32 +145,50 @@ export default function LexiMode() {
     }
 
     utterance.onboundary = (e) => {
+      if (runId !== speechRunIdRef.current) return;
       if (e.name === 'word') {
-        setPlayingWordIndex({ p: pIndex, charIndex: e.charIndex });
+        const absoluteIndex = safeStart + e.charIndex;
+        resumePositionRef.current = { p: pIndex, charIndex: absoluteIndex };
+        setPlayingWordIndex({ p: pIndex, charIndex: absoluteIndex });
       }
     };
 
     utterance.onend = () => {
+      if (runId !== speechRunIdRef.current) return;
       if (useLexiModeStore.getState().readAloudEnabled) {
-        playFrom(pIndex + 1);
+        playFrom(pIndex + 1, 0);
       }
     };
 
     utterance.onerror = (e) => {
-      if (e.error === 'interrupted') return;
+      if (runId !== speechRunIdRef.current) return;
+      if (e.error === 'interrupted' || e.error === 'canceled') return;
       console.error('TTS Error:', e);
-      setPlayingWordIndex(null);
+      useLexiModeStore.getState().setReadAloud(false);
     };
 
     window.speechSynthesis.speak(utterance);
   }, []);
 
-  // Start reading automatically when toggled ON
-  useEffect(() => {
-    if (settings.readAloudEnabled && playingWordIndex === null) {
-      playFrom(0);
+  const handleToggleReadAloud = () => {
+    if (settings.readAloudEnabled) {
+      // Pause/stop while preserving resumePositionRef and highlighted word
+      speechRunIdRef.current++;
+      window.speechSynthesis.cancel();
+      settings.setReadAloud(false);
+      setHasPausedPosition(resumePositionRef.current.p > 0 || resumePositionRef.current.charIndex > 0);
+    } else {
+      settings.setReadAloud(true);
+      playFrom(resumePositionRef.current.p, resumePositionRef.current.charIndex);
     }
-  }, [settings.readAloudEnabled, playingWordIndex, playFrom]);
+  };
+
+  const handleRestartReadAloud = () => {
+    resumePositionRef.current = { p: 0, charIndex: 0 };
+    setHasPausedPosition(false);
+    settings.setReadAloud(true);
+    playFrom(0, 0);
+  };
 
   if (!note) {
     return <div className="p-10 text-center text-foreground">Loading note...</div>;
@@ -165,6 +211,7 @@ export default function LexiMode() {
       <div className="fixed top-0 left-0 right-0 p-3 md:p-4 flex justify-between items-center bg-background/90 backdrop-blur-2xl border-b border-border z-40 shadow-sm">
         <button
           onClick={() => {
+            speechRunIdRef.current++;
             window.speechSynthesis.cancel();
             settings.setReadAloud(false);
             navigate(-1);
@@ -198,20 +245,31 @@ export default function LexiMode() {
             </button>
           )}
 
+          {!settings.readAloudEnabled && hasPausedPosition && (
+            <button
+              onClick={handleRestartReadAloud}
+              className="flex items-center px-3 py-2 md:py-2.5 rounded-full font-bold bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-all duration-300 shadow-sm border border-border"
+              title="Restart from beginning"
+            >
+              <RotateCcw className="w-4 h-4 md:mr-1.5" />
+              <span className="hidden md:inline">Restart</span>
+            </button>
+          )}
+
           <button
-            onClick={() => settings.setReadAloud(!settings.readAloudEnabled)}
+            onClick={handleToggleReadAloud}
             className={cn(
               'flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold transition-all duration-300 shadow-sm hover:shadow-md border',
               settings.readAloudEnabled
                 ? 'bg-red-500/15 hover:bg-red-500/25 text-red-600 border-red-400/50'
                 : 'bg-background hover:bg-muted text-foreground border-border hover:border-primary/40'
             )}
-            title={settings.readAloudEnabled ? 'Stop' : 'Read Aloud'}
+            title={settings.readAloudEnabled ? 'Stop' : hasPausedPosition ? 'Resume' : 'Read Aloud'}
           >
             {settings.readAloudEnabled ? (
               <><Square className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">Stop</span></>
             ) : (
-              <><Play className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">Read Aloud</span></>
+              <><Play className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">{hasPausedPosition ? 'Resume' : 'Read Aloud'}</span></>
             )}
           </button>
         </div>
@@ -227,21 +285,16 @@ export default function LexiMode() {
           let isH2 = false;
           let isH3 = false;
           let isBullet = false;
-          let displayPara = para;
 
-          if (displayPara.startsWith('## ')) {
+          if (para.startsWith('## ')) {
             isH2 = true;
-            displayPara = displayPara.substring(3);
-          } else if (displayPara.startsWith('### ')) {
+          } else if (para.startsWith('### ')) {
             isH3 = true;
-            displayPara = displayPara.substring(4);
-          } else if (displayPara.startsWith('• ') || displayPara.startsWith('- ') || displayPara.startsWith('* ')) {
+          } else if (para.startsWith('• ') || para.startsWith('- ') || para.startsWith('* ')) {
             isBullet = true;
           }
 
-          const sanitizedText = displayPara
-            ? displayPara.replace(/^#+\s+/g, '').replace(/^[•\-*]\s+/g, '').replace(/[*_~`]/g, '').trim()
-            : '';
+          const sanitizedText = sanitizeParagraph(para);
 
           const wordsWithIndices: { word: string; charIndex: number }[] = [];
           const regex = /\S+|\s+/g;
@@ -281,7 +334,7 @@ export default function LexiMode() {
               onMouseLeave={() => setFocusedIndex(-1)}
               onClick={() => {
                 if (settings.readAloudEnabled) {
-                  playFrom(i);
+                  playFrom(i, 0);
                 }
               }}
             >

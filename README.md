@@ -1,8 +1,8 @@
-# LexiBuddy (LexiLens)
+# LexiBuddy
 
 An adaptive, dyslexia-friendly learning and AI study platform that transforms PDFs, text files, and images into an accessible reading environment paired with RAG-powered chat, summaries, quizzes, flashcards, and graded mock exams.
 
-> **Naming note:** The repository is named **LexiBuddy**, while the in-app interface, vector collection, and IndexedDB database are branded as **LexiLens** (*"Your Adaptive Learning OS"*).
+> **Storage identifier note:** Existing internal storage names (`lexilens_v2` MySQL database, `lexilens_documents` ChromaDB collection, `lexilens-auth` localStorage key, and legacy `LexiLensDB` IndexedDB store) are kept as-is to preserve existing data and sessions.
 
 ---
 
@@ -169,7 +169,7 @@ Verify it is running:
 
 ```bash
 curl http://localhost:3001/health
-# {"status":"OK","message":"LexiLens AI Server running"}
+# {"status":"OK","message":"LexiBuddy AI Server running","database":"connected"}
 ```
 
 ### 4. Start the Frontend

@@ -20,7 +20,7 @@ export default function Splash() {
         <div className="p-4 md:p-6 bg-white/10 rounded-3xl backdrop-blur-sm mb-6 animate-pulse">
           <BookOpen className="w-16 h-16 md:w-20 md:h-20 text-white" strokeWidth={1.5} />
         </div>
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-2">LexiLens</h1>
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-2">LexiBuddy</h1>
         <p className="text-primary-foreground/80 text-base md:text-lg font-medium tracking-wide">
           Your Adaptive Learning OS
         </p>

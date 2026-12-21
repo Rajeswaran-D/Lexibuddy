@@ -111,7 +111,7 @@ export default function QuizMode() {
         <BrainCircuit className="w-20 h-20 text-primary animate-pulse mb-6" />
         <h1 className="text-3xl font-bold text-foreground mb-4">Generating Your Custom Quiz...</h1>
         <p className="text-muted-foreground text-lg max-w-md">
-          LexiLens AI is reading "{note.title}" and crafting 5 tricky questions to test your knowledge!
+          LexiBuddy AI is reading "{note.title}" and crafting 5 tricky questions to test your knowledge!
         </p>
       </div>
     );

@@ -36,7 +36,7 @@ app.get('/health', async (_req, res) => {
   const statusCode = database === 'connected' ? 200 : 503;
   res.status(statusCode).json({
     status: database === 'connected' ? 'OK' : 'DEGRADED',
-    message: 'LexiLens AI Server running',
+    message: 'LexiBuddy AI Server running',
     database,
   });
 });
