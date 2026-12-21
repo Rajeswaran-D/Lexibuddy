@@ -1,17 +1,18 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
+import { useAuthStore } from '../store/useAuthStore';
 
 export default function Splash() {
   const navigate = useNavigate();
+  const token = useAuthStore((s) => s.token);
 
   useEffect(() => {
-    // Simulate loading for 2 seconds then navigate to Welcome
     const timer = setTimeout(() => {
-      navigate('/welcome');
+      navigate(token ? '/dashboard' : '/welcome');
     }, 2500);
     return () => clearTimeout(timer);
-  }, [navigate]);
+  }, [navigate, token]);
 
   return (
     <div className="min-h-screen bg-primary flex flex-col items-center justify-center text-primary-foreground animate-fade-in">
@@ -23,7 +24,7 @@ export default function Splash() {
         <p className="text-primary-foreground/80 text-base md:text-lg font-medium tracking-wide">
           Your Adaptive Learning OS
         </p>
-        
+
         <div className="mt-12 w-48 h-1.5 bg-primary-foreground/20 rounded-full overflow-hidden">
           <div className="h-full bg-white w-full origin-left animate-[scale-x_2s_ease-in-out]" />
         </div>

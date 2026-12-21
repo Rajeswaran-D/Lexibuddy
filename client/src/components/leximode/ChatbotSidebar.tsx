@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Send, X, Bot, User, Loader2 } from 'lucide-react';
+import { Send, X, Bot, User, Loader2, Trash2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useChatStore } from '../../store/useChatStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { apiFetch } from '../../lib/api';
 import { cn } from '../../lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -15,7 +16,7 @@ interface ChatbotSidebarProps {
 }
 
 export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
-  const { isOpen, setIsOpen, messages, addMessage, isLoading, setLoading } = useChatStore();
+  const { isOpen, setIsOpen, messages, setActiveNote, setMessages, addMessage, isLoading, setLoading } = useChatStore();
   const { notes } = useNotesStore();
   const location = useLocation();
   const [input, setInput] = useState('');
@@ -23,7 +24,32 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const isTransient = Boolean(location.state?.transientNote);
   const currentNote = location.state?.transientNote || notes.find(n => n.id === documentId);
+
+  // Switch active note chat context and load persisted history from MySQL
+  useEffect(() => {
+    setActiveNote(documentId);
+    if (!isOpen || !documentId || isTransient) return;
+
+    let cancelled = false;
+    const loadHistory = async () => {
+      try {
+        const res = await apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.messages)) {
+          setMessages(data.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content })));
+        }
+      } catch (error) {
+        console.error('Failed to load chat history', error);
+      }
+    };
+    loadHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, documentId, isTransient, setActiveNote, setMessages]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -36,9 +62,8 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       const embedNote = async () => {
         try {
           setIsEmbedding(true);
-          await fetch('http://localhost:3001/api/rag/embed', {
+          await apiFetch('/api/rag/embed', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ documentId, content: currentNote.content })
           });
         } catch (error) {
@@ -61,10 +86,16 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
     addMessage({ id: uuidv4(), role: 'user', content: userMessage });
     setLoading(true);
 
-    try {
-      const response = await fetch('http://localhost:3001/api/rag/query', {
+    if (!isTransient && documentId) {
+      apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'user', content: userMessage })
+      }).catch((err) => console.warn('Failed to persist user message:', err));
+    }
+
+    try {
+      const response = await apiFetch('/api/rag/query', {
+        method: 'POST',
         body: JSON.stringify({ documentId, query: userMessage })
       });
 
@@ -72,6 +103,12 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       
       if (response.ok) {
         addMessage({ id: uuidv4(), role: 'assistant', content: data.answer });
+        if (!isTransient && documentId) {
+          apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
+            method: 'POST',
+            body: JSON.stringify({ role: 'assistant', content: data.answer })
+          }).catch((err) => console.warn('Failed to persist assistant message:', err));
+        }
       } else {
         addMessage({ id: uuidv4(), role: 'assistant', content: "Sorry, I ran into an error processing that." });
       }
@@ -79,6 +116,15 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       addMessage({ id: uuidv4(), role: 'assistant', content: "Network error connecting to AI engine." });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    setMessages([]);
+    if (!isTransient && documentId) {
+      apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
+        method: 'DELETE'
+      }).catch((err) => console.warn('Failed to clear chat history:', err));
     }
   };
 
@@ -99,9 +145,16 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
             </p>
           </div>
         </div>
-        <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors">
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <button onClick={handleClearChat} title="Clear chat history" className="p-2 hover:bg-muted rounded-full text-muted-foreground hover:text-red-500 transition-colors">
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Messages */}

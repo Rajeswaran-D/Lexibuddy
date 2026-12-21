@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, XCircle, BrainCircuit } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
+import { apiFetch } from '../lib/api';
 import { cn } from '../lib/utils';
 
 interface Question {
@@ -26,6 +27,8 @@ export default function QuizMode() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [quizFinished, setQuizFinished] = useState(false);
+  const generatedForRef = useRef<string | null>(null);
+  const resultSavedRef = useRef(false);
 
   useEffect(() => {
     if (!isInitialized) loadNotes();
@@ -35,16 +38,28 @@ export default function QuizMode() {
     const n = notes.find(n => n.id === id);
     if (n) {
       setNote(n);
-      generateQuiz(n.content);
+      if (generatedForRef.current !== n.id) {
+        generatedForRef.current = n.id;
+        generateQuiz(n.content);
+      }
     }
   }, [notes, id]);
+
+  useEffect(() => {
+    if (quizFinished && !resultSavedRef.current && id && questions.length > 0) {
+      resultSavedRef.current = true;
+      apiFetch(`/api/notes/${encodeURIComponent(id)}/quiz-results`, {
+        method: 'POST',
+        body: JSON.stringify({ score, total: questions.length })
+      }).catch((err) => console.warn('Failed to persist quiz result:', err));
+    }
+  }, [quizFinished, id, score, questions.length]);
 
   const generateQuiz = async (content: string) => {
     try {
       setLoading(true);
-      const res = await fetch('http://localhost:3001/api/quiz/generate', {
+      const res = await apiFetch('/api/quiz/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ documentId: id, content })
       });
       
@@ -135,6 +150,7 @@ export default function QuizMode() {
         <div className="flex gap-4">
           <button 
             onClick={() => {
+              resultSavedRef.current = false;
               setQuizFinished(false);
               setCurrentQIndex(0);
               setSelectedOption(null);

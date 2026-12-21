@@ -4,6 +4,7 @@ import { cn } from '../lib/utils';
 import ReactMarkdown from 'react-markdown';
 import { useNotesStore } from '../store/useNotesStore';
 import { useLexiModeStore } from '../store/useLexiModeStore';
+import { apiFetch } from '../lib/api';
 
 interface ChatMessage {
   id: string;
@@ -56,11 +57,8 @@ export default function CompanionWidget() {
       const notesContext = notes.map(n => `- ${n.title}: ${n.preview}`).join('\n');
       const userContext = `User Settings: Theme is ${theme}\n\nUser Notes in Library:\n${notesContext}`;
 
-      const response = await fetch('http://localhost:3001/api/rag/companion', {
+      const response = await apiFetch('/api/rag/companion', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ 
           message: userMsg.content,
           history: messages.map(m => ({ role: m.role, content: m.content })),

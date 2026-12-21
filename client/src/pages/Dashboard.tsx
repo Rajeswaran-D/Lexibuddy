@@ -1,13 +1,22 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Upload, Library, MessageCircle, FileText, HelpCircle, Layers, BookOpenCheck, Lock, Sparkles, Zap, BrainCircuit, GraduationCap } from 'lucide-react';
+import { Upload, Library, MessageCircle, Layers, Lock, Sparkles, Zap, BrainCircuit, GraduationCap, LogOut, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import CompanionWidget from '../components/CompanionWidget';
+import { useAuthStore } from '../store/useAuthStore';
+import { useNotesStore } from '../store/useNotesStore';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  // Using a hardcoded user for Phase 1 as requested (ignore auth)
-  const username = "Scholar";
+  const { user, logout } = useAuthStore();
+  const { isInitialized, loadNotes, legacyMigrationCount, clearLegacyMigrationNotice } = useNotesStore();
+  const username = user?.name || user?.email?.split('@')[0] || 'Scholar';
+
+  useEffect(() => {
+    if (!isInitialized) {
+      loadNotes();
+    }
+  }, [isInitialized, loadNotes]);
   
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -35,7 +44,7 @@ export default function Dashboard() {
       
       <div className="relative max-w-5xl mx-auto p-4 md:p-6 z-10">
         
-        <header className="mb-8 md:mb-12 pt-4 md:pt-8 flex items-center justify-between">
+        <header className="mb-8 md:mb-12 pt-4 md:pt-8 flex items-start justify-between gap-4">
           <div>
             <h1 className="text-xl md:text-3xl font-medium text-slate-600">
               {getGreeting()},
@@ -45,7 +54,33 @@ export default function Dashboard() {
             </h2>
             <p className="text-slate-500 mt-3 text-lg">What would you like to learn today?</p>
           </div>
+          <button
+            onClick={() => {
+              logout();
+              navigate('/auth', { replace: true });
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-red-600 border border-slate-200 shadow-sm text-sm font-semibold transition-colors shrink-0"
+            title="Sign out"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
         </header>
+
+        {legacyMigrationCount > 0 && (
+          <div className="mb-6 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3 shadow-sm">
+            <span className="text-sm font-semibold">
+              Migrated {legacyMigrationCount} local {legacyMigrationCount === 1 ? 'note' : 'notes'} from your browser into your MySQL account.
+            </span>
+            <button
+              onClick={clearLegacyMigrationNotice}
+              className="p-1 rounded-full hover:bg-emerald-100 transition-colors"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {modules.map((mod) => (

@@ -8,9 +8,12 @@ export interface ChatMessage {
 
 interface ChatState {
   isOpen: boolean;
+  activeNoteId: string | null;
   messages: ChatMessage[];
   isLoading: boolean;
   setIsOpen: (isOpen: boolean) => void;
+  setActiveNote: (noteId: string | null) => void;
+  setMessages: (messages: ChatMessage[]) => void;
   addMessage: (msg: ChatMessage) => void;
   setLoading: (isLoading: boolean) => void;
   clearHistory: () => void;
@@ -18,10 +21,14 @@ interface ChatState {
 
 export const useChatStore = create<ChatState>((set) => ({
   isOpen: false,
+  activeNoteId: null,
   messages: [],
   isLoading: false,
   setIsOpen: (isOpen) => set({ isOpen }),
+  setActiveNote: (activeNoteId) =>
+    set((state) => (state.activeNoteId === activeNoteId ? state : { activeNoteId, messages: [] })),
+  setMessages: (messages) => set({ messages }),
   addMessage: (msg) => set((state) => ({ messages: [...state.messages, msg] })),
   setLoading: (isLoading) => set({ isLoading }),
-  clearHistory: () => set({ messages: [] }),
+  clearHistory: () => set({ messages: [], activeNoteId: null, isOpen: false }),
 }));

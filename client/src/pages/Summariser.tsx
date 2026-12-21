@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, FileText, Calendar, Loader2, BookOpen } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
+import { apiFetch } from '../lib/api';
 import { format } from 'date-fns';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -10,7 +11,7 @@ import 'katex/dist/katex.min.css';
 
 export default function Summariser() {
   const navigate = useNavigate();
-  const { notes, loadNotes, isInitialized } = useNotesStore();
+  const { notes, loadNotes, isInitialized, saveSummary } = useNotesStore();
   const [searchQuery, setSearchQuery] = useState('');
   
   const [selectedNote, setSelectedNote] = useState<string | null>(null);
@@ -42,9 +43,8 @@ export default function Summariser() {
     }
 
     try {
-      const response = await fetch('http://localhost:3001/api/rag/summarize', {
+      const response = await apiFetch('/api/rag/summarize', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
       });
 
@@ -55,6 +55,7 @@ export default function Summariser() {
       }
 
       setSummary(data.summary);
+      saveSummary(noteId, data.summary).catch((err) => console.warn('Failed to persist summary:', err));
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred while generating the summary.');
     } finally {
@@ -189,20 +190,35 @@ export default function Summariser() {
                       {note.preview}
                     </p>
                     
-                    <button 
-                      onClick={() => handleGenerateSummary(note.id)}
-                      disabled={isSummarizing && selectedNote === note.id}
-                      className="w-full bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white font-semibold py-3 rounded-xl transition-colors mt-auto flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isSummarizing && selectedNote === note.id ? (
-                        <>
-                          <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                          Summarizing...
-                        </>
-                      ) : (
-                        'GENERATE SUMMARY'
+                    <div className="mt-auto space-y-2">
+                      {note.summary && (
+                        <button
+                          onClick={() => {
+                            setSelectedNote(note.id);
+                            setSummary(note.summary || null);
+                          }}
+                          className="w-full bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white font-semibold py-2.5 rounded-xl transition-colors text-sm"
+                        >
+                          VIEW SAVED SUMMARY
+                        </button>
                       )}
-                    </button>
+                      <button 
+                        onClick={() => handleGenerateSummary(note.id)}
+                        disabled={isSummarizing && selectedNote === note.id}
+                        className="w-full bg-orange-500/10 hover:bg-orange-500 text-orange-600 hover:text-white font-semibold py-3 rounded-xl transition-colors flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {isSummarizing && selectedNote === note.id ? (
+                          <>
+                            <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                            Summarizing...
+                          </>
+                        ) : note.summary ? (
+                          'REGENERATE SUMMARY'
+                        ) : (
+                          'GENERATE SUMMARY'
+                        )}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

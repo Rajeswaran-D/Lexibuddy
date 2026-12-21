@@ -1,19 +1,77 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["postgresqlExtensions"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  extensions = [pgvector(map: "vector")]
+  provider = "mysql"
 }
 
 model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  password      String
+  name          String?
+  notes         Note[]
+  chatMessages  ChatMessage[]
+  quizResults   QuizResult[]
+  flashcardSets FlashcardSet[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Note {
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String        @db.VarChar(255)
+  content      String        @db.LongText
+  preview      String        @db.VarChar(500)
+  summary      String?       @db.LongText
+  chatMessages ChatMessage[]
+  quizResults  QuizResult[]
+  flashcardSet FlashcardSet?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+model ChatMessage {
   id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  name      String?
+  noteId    String
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @db.VarChar(20)
+  content   String   @db.LongText
+  createdAt DateTime @default(now())
+
+  @@index([noteId, userId, createdAt])
+}
+
+model QuizResult {
+  id        String   @id @default(uuid())
+  noteId    String
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score     Int
+  total     Int
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([noteId])
+}
+
+model FlashcardSet {
+  id        String   @id @default(uuid())
+  noteId    String   @unique
+  note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards     Json
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }

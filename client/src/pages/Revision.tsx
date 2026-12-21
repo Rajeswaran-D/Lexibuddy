@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, BookOpenCheck, Calendar, Loader2, Send, CheckCircle } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
+import { apiFetch } from '../lib/api';
 import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 
@@ -40,9 +41,8 @@ export default function Revision() {
     if (!note) return;
 
     try {
-      const response = await fetch('http://localhost:3001/api/rag/revision/generate', {
+      const response = await apiFetch('/api/rag/revision/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
       });
 
@@ -70,9 +70,8 @@ export default function Revision() {
     }));
 
     try {
-      const response = await fetch('http://localhost:3001/api/rag/revision/grade', {
+      const response = await apiFetch('/api/rag/revision/grade', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content, qaPairs })
       });
 

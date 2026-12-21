@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, Layers, Calendar, Loader2, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
+import { apiFetch } from '../lib/api';
 import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 
@@ -32,7 +33,7 @@ export default function Flashcards() {
     note.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleGenerateCards = async (noteId: string) => {
+  const handleGenerateCards = async (noteId: string, forceRegenerate = false) => {
     setSelectedNote(noteId);
     setCards([]);
     setError(null);
@@ -48,9 +49,19 @@ export default function Flashcards() {
     }
 
     try {
-      const response = await fetch('http://localhost:3001/api/rag/flashcards', {
+      if (!forceRegenerate) {
+        const savedRes = await apiFetch(`/api/notes/${encodeURIComponent(noteId)}/flashcards`);
+        if (savedRes.ok) {
+          const savedData = await savedRes.json();
+          if (Array.isArray(savedData.flashcards) && savedData.flashcards.length > 0) {
+            setCards(savedData.flashcards);
+            return;
+          }
+        }
+      }
+
+      const response = await apiFetch('/api/rag/flashcards', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: note.content })
       });
 
@@ -61,6 +72,10 @@ export default function Flashcards() {
       }
 
       setCards(data.flashcards);
+      apiFetch(`/api/notes/${encodeURIComponent(noteId)}/flashcards`, {
+        method: 'PUT',
+        body: JSON.stringify({ flashcards: data.flashcards })
+      }).catch((err) => console.warn('Failed to persist flashcards:', err));
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred while generating flashcards.');
     } finally {
@@ -111,12 +126,23 @@ export default function Flashcards() {
                   <Layers className="w-6 h-6 mr-3" />
                   Study Deck
                 </h2>
-                <button 
-                  onClick={() => setCards([])}
-                  className="bg-muted hover:bg-muted/80 text-foreground px-4 py-2 rounded-xl transition-colors font-semibold text-sm"
-                >
-                  Close Deck
-                </button>
+                <div className="flex gap-2">
+                  {selectedNote && (
+                    <button 
+                      onClick={() => handleGenerateCards(selectedNote, true)}
+                      disabled={isGenerating}
+                      className="bg-pink-50 hover:bg-pink-100 text-pink-600 px-4 py-2 rounded-xl transition-colors font-semibold text-sm disabled:opacity-50"
+                    >
+                      Regenerate
+                    </button>
+                  )}
+                  <button 
+                    onClick={() => setCards([])}
+                    className="bg-muted hover:bg-muted/80 text-foreground px-4 py-2 rounded-xl transition-colors font-semibold text-sm"
+                  >
+                    Close Deck
+                  </button>
+                </div>
              </div>
              
              <div className="flex-1 flex flex-col items-center justify-center w-full">

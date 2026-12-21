@@ -5,21 +5,9 @@ import { PromptTemplate } from '@langchain/core/prompts';
 import { StringOutputParser } from '@langchain/core/output_parsers';
 import { RunnableSequence } from '@langchain/core/runnables';
 import { pipeline } from '@xenova/transformers';
-import { ChromaClient } from 'chromadb';
+import { getCollection } from '../lib/chroma';
 
 const router = Router();
-
-// Initialize Chroma DB Client
-const chroma = new ChromaClient({ path: 'http://localhost:8000' });
-const COLLECTION_NAME = 'lexilens_documents';
-
-async function getCollection() {
-  return await chroma.getOrCreateCollection({
-    name: COLLECTION_NAME,
-    metadata: { "hnsw:space": "cosine" },
-    embeddingFunction: { generate: async (texts: string[]) => texts.map(() => new Array(384).fill(0)) } as any
-  });
-}
 
 // Lazy load the embedding pipeline
 let extractor: any = null;
