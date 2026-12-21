@@ -35,6 +35,11 @@ router.post('/register', async (req, res) => {
       return;
     }
 
+    if (password.length > 128) {
+      res.status(400).json({ error: 'Password must be 128 characters or fewer.' });
+      return;
+    }
+
     const existing = await prisma.user.findUnique({ where: { email: rawEmail } });
     if (existing) {
       res.status(409).json({ error: 'An account with this email already exists.' });
@@ -65,6 +70,11 @@ router.post('/login', async (req, res) => {
 
     if (!rawEmail || !password) {
       res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    if (password.length > 128) {
+      res.status(400).json({ error: 'Invalid email or password.' });
       return;
     }
 

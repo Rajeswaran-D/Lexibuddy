@@ -1,13 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+
 @theme {
   --animate-scale-x: scale-x 2s ease-in-out forwards;
-  --keyframes-scale-x: {
-    0% { transform: scaleX(0); }
-    100% { transform: scaleX(1); }
-  };
-  
+  --animate-blob: blob 7s infinite;
+
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-primary: hsl(var(--primary));
@@ -16,6 +14,30 @@
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-border: hsl(var(--border));
   --radius: 0.75rem;
+}
+
+@keyframes scale-x {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+
+@keyframes blob {
+  0% { transform: translate(0px, 0px) scale(1); }
+  33% { transform: translate(30px, -50px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+  100% { transform: translate(0px, 0px) scale(1); }
+}
+
+.animation-delay-2000 {
+  animation-delay: 2s;
+}
+
+.animation-delay-4000 {
+  animation-delay: 4s;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
 }
 
 @font-face {
@@ -36,6 +58,13 @@
     font-family: 'OpenDyslexic';
     src: url('/fonts/OpenDyslexic-Italic.woff') format('woff');
     font-weight: normal;
+    font-style: italic;
+}
+
+@font-face {
+    font-family: 'OpenDyslexic';
+    src: url('/fonts/OpenDyslexic-BoldItalic.woff') format('woff');
+    font-weight: bold;
     font-style: italic;
 }
 

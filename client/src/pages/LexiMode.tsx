@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import type { CSSProperties } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Play, Square, Bot, BrainCircuit } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
@@ -16,20 +17,29 @@ export default function LexiMode() {
   const { notes, loadNotes, isInitialized } = useNotesStore();
   const settings = useLexiModeStore();
   const { setIsOpen: setChatOpen } = useChatStore();
-  
+
+  const transientNote = (location.state as { transientNote?: any } | null)?.transientNote;
+  const isTransient = Boolean(transientNote);
+
   const [note, setNote] = useState<any>(
-    location.state?.transientNote || notes.find(n => n.id === id)
+    transientNote || notes.find(n => n.id === id)
   );
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
-  const [playingWordIndex, setPlayingWordIndex] = useState<{p: number, charIndex: number} | null>(null);
+  const [playingWordIndex, setPlayingWordIndex] = useState<{ p: number; charIndex: number } | null>(null);
 
-  // Stop TTS when leaving the page or turning it off
+  // Stop TTS and reset readAloudEnabled when leaving the page
+  useEffect(() => {
+    return () => {
+      window.speechSynthesis.cancel();
+      useLexiModeStore.getState().setReadAloud(false);
+    };
+  }, []);
+
   useEffect(() => {
     if (!settings.readAloudEnabled) {
       window.speechSynthesis.cancel();
       setPlayingWordIndex(null);
     }
-    return () => window.speechSynthesis.cancel();
   }, [settings.readAloudEnabled]);
 
   useEffect(() => {
@@ -38,16 +48,18 @@ export default function LexiMode() {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get('autochat') === 'true') {
+    if (params.get('autochat') === 'true' && !isTransient) {
       setChatOpen(true);
     }
-  }, [location.search, setChatOpen]);
+  }, [location.search, setChatOpen, isTransient]);
 
   useEffect(() => {
-    if (!location.state?.transientNote) {
+    if (!transientNote) {
       setNote(notes.find(n => n.id === id));
+    } else {
+      setNote(transientNote);
     }
-  }, [notes, id, location.state]);
+  }, [notes, id, transientNote]);
 
   useEffect(() => {
     document.body.className = `theme-${settings.theme}`;
@@ -55,27 +67,36 @@ export default function LexiMode() {
   }, [settings.theme]);
 
   // Split text into proper paragraphs (by double newlines)
-  const paragraphs = useMemo(() => {
-    if (!note) return [];
-    return note.content.split(/\n\s*\n/).filter(p => p.trim().length > 0);
+  const paragraphs = useMemo<string[]>(() => {
+    if (!note?.content) return [];
+    return note.content.split(/\n\s*\n/).filter((p: string) => p.trim().length > 0);
   }, [note]);
 
-  // TTS Engine - Reads full paragraphs for natural human prosody
-  const playFrom = (pIndex: number) => {
+  const paragraphsRef = useRef<string[]>(paragraphs);
+  const ttsRateRef = useRef<number>(settings.ttsRate);
+  useEffect(() => {
+    paragraphsRef.current = paragraphs;
+  }, [paragraphs]);
+  useEffect(() => {
+    ttsRateRef.current = settings.ttsRate;
+  }, [settings.ttsRate]);
+
+  // TTS Engine - reads latest paragraphs/rate via refs so changes take effect cleanly
+  const playFrom = useCallback((pIndex: number) => {
     window.speechSynthesis.cancel();
-    
-    if (pIndex >= paragraphs.length) {
-      settings.setReadAloud(false);
+    const list = paragraphsRef.current;
+
+    if (pIndex >= list.length) {
+      useLexiModeStore.getState().setReadAloud(false);
       setPlayingWordIndex(null);
       return;
     }
 
-    let displayPara = paragraphs[pIndex];
+    let displayPara = list[pIndex];
     if (displayPara.startsWith('## ')) displayPara = displayPara.substring(3);
     else if (displayPara.startsWith('### ')) displayPara = displayPara.substring(4);
 
-    // Sanitize text for TTS (remove markdown hashes, bullets, bolding stars)
-    let sanitizedText = displayPara
+    const sanitizedText = displayPara
       ? displayPara.replace(/^#+\s+/g, '').replace(/^[•\-*]\s+/g, '').replace(/[*_~`]/g, '').trim()
       : '';
 
@@ -87,10 +108,9 @@ export default function LexiMode() {
     setPlayingWordIndex({ p: pIndex, charIndex: 0 });
 
     const utterance = new SpeechSynthesisUtterance(sanitizedText);
-    utterance.rate = settings.ttsRate;
-    utterance.volume = 1; // Loud voice
-    
-    // Auto-scroll to the paragraph
+    utterance.rate = ttsRateRef.current;
+    utterance.volume = 1;
+
     const el = document.getElementById(`para-${pIndex}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -103,33 +123,32 @@ export default function LexiMode() {
     };
 
     utterance.onend = () => {
-      // Continue to next paragraph if still enabled
       if (useLexiModeStore.getState().readAloudEnabled) {
         playFrom(pIndex + 1);
       }
     };
-    
+
     utterance.onerror = (e) => {
-      if (e.error === 'interrupted') return; // Ignore intentional cancellation
-      console.error("TTS Error:", e);
+      if (e.error === 'interrupted') return;
+      console.error('TTS Error:', e);
       setPlayingWordIndex(null);
     };
 
     window.speechSynthesis.speak(utterance);
-  };
+  }, []);
 
-  // Start reading automatically if toggled from toolbar
+  // Start reading automatically when toggled ON
   useEffect(() => {
     if (settings.readAloudEnabled && playingWordIndex === null) {
       playFrom(0);
     }
-  }, [settings.readAloudEnabled]);
+  }, [settings.readAloudEnabled, playingWordIndex, playFrom]);
 
   if (!note) {
-    return <div className="p-10 text-center">Loading note...</div>;
+    return <div className="p-10 text-center text-foreground">Loading note...</div>;
   }
 
-  const readerStyles = {
+  const readerStyles: CSSProperties = {
     fontSize: `${settings.fontSize}px`,
     lineHeight: settings.lineHeight,
     letterSpacing: `${settings.letterSpacing}px`,
@@ -137,17 +156,14 @@ export default function LexiMode() {
     fontFamily: settings.fontFamily,
     textAlign: settings.textAlign,
     maxWidth: `${settings.pageWidth}px`,
-  } as React.CSSProperties;
+  };
 
   return (
-    <div className="min-h-screen transition-colors duration-500 pb-32 bg-slate-50 relative overflow-hidden font-['Outfit']">
-      
-      {/* Decorative reader background */}
-      <div className="fixed top-0 inset-x-0 h-96 bg-gradient-to-b from-indigo-100/50 to-transparent pointer-events-none z-0"></div>
+    <div className="min-h-screen transition-colors duration-500 pb-32 bg-background text-foreground relative overflow-hidden font-['Outfit']">
 
-      {/* Top Navigation - Glassmorphism */}
-      <div className="fixed top-0 left-0 right-0 p-3 md:p-4 flex justify-between items-center bg-white/60 backdrop-blur-2xl border-b border-white/50 z-40 shadow-sm">
-        <button 
+      {/* Top Navigation */}
+      <div className="fixed top-0 left-0 right-0 p-3 md:p-4 flex justify-between items-center bg-background/90 backdrop-blur-2xl border-b border-border z-40 shadow-sm">
+        <button
           onClick={() => {
             window.speechSynthesis.cancel();
             settings.setReadAloud(false);
@@ -159,34 +175,38 @@ export default function LexiMode() {
           <span className="hidden md:inline">Back</span>
         </button>
         <h1 className="font-bold text-foreground truncate max-w-[100px] md:max-w-md mx-2">{note.title}</h1>
-        
+
         {/* Right Controls */}
         <div className="flex gap-1.5 md:gap-3 shrink-0">
-          <button 
-            onClick={() => navigate(`/quiz/${id}`)}
-            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-purple-100 hover:bg-purple-200 text-purple-700 transition-all duration-300 shadow-sm hover:shadow-md border border-purple-200"
+          <button
+            onClick={() =>
+              navigate(`/quiz/${id}`, isTransient ? { state: { transientNote: note } } : undefined)
+            }
+            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-300 transition-all duration-300 shadow-sm hover:shadow-md border border-purple-400/40"
             title="Take Quiz"
           >
             <BrainCircuit className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Take Quiz</span>
           </button>
-          
-          <button 
-            onClick={() => setChatOpen(true)}
-            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-primary/10 hover:bg-primary/20 text-primary transition-all duration-300 shadow-sm hover:shadow-md border border-primary/20"
-            title="Ask AI"
-          >
-            <Bot className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Ask AI</span>
-          </button>
-          
-          <button 
+
+          {!isTransient && (
+            <button
+              onClick={() => setChatOpen(true)}
+              className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-primary/10 hover:bg-primary/20 text-primary transition-all duration-300 shadow-sm hover:shadow-md border border-primary/20"
+              title="Ask AI"
+            >
+              <Bot className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Ask AI</span>
+            </button>
+          )}
+
+          <button
             onClick={() => settings.setReadAloud(!settings.readAloudEnabled)}
             className={cn(
-              "flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold transition-all duration-300 shadow-sm hover:shadow-md border",
-              settings.readAloudEnabled 
-                ? "bg-red-100 hover:bg-red-200 text-red-700 border-red-300" 
-                : "bg-background hover:bg-muted text-foreground border-border hover:border-primary/40"
+              'flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold transition-all duration-300 shadow-sm hover:shadow-md border',
+              settings.readAloudEnabled
+                ? 'bg-red-500/15 hover:bg-red-500/25 text-red-600 border-red-400/50'
+                : 'bg-background hover:bg-muted text-foreground border-border hover:border-primary/40'
             )}
-            title={settings.readAloudEnabled ? "Stop" : "Read Aloud"}
+            title={settings.readAloudEnabled ? 'Stop' : 'Read Aloud'}
           >
             {settings.readAloudEnabled ? (
               <><Square className="w-5 h-5 md:mr-2" fill="currentColor" /> <span className="hidden md:inline">Stop</span></>
@@ -199,8 +219,8 @@ export default function LexiMode() {
 
       {/* Reader Content */}
       <div className="relative z-10 max-w-4xl mx-auto pt-20 md:pt-32 px-4 md:px-0">
-        <div 
-          className="bg-white/80 backdrop-blur-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-100 rounded-3xl p-6 md:p-16 transition-all duration-300 pb-24"
+        <div
+          className="bg-background text-foreground shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-border rounded-3xl p-6 md:p-16 transition-all duration-300 pb-24 mx-auto"
           style={readerStyles}
         >
         {paragraphs.map((para, i) => {
@@ -219,42 +239,42 @@ export default function LexiMode() {
             isBullet = true;
           }
 
-          // Pre-sanitize text to match TTS exactly
-          let sanitizedText = displayPara
+          const sanitizedText = displayPara
             ? displayPara.replace(/^#+\s+/g, '').replace(/^[•\-*]\s+/g, '').replace(/[*_~`]/g, '').trim()
             : '';
-            
-          // Split into words, keeping track of character indices
-          const wordsWithIndices: { word: string, charIndex: number }[] = [];
-          const regex = /\S+|\s+/g; // Match non-whitespace or whitespace
-          let match;
+
+          const wordsWithIndices: { word: string; charIndex: number }[] = [];
+          const regex = /\S+|\s+/g;
+          let match: RegExpExecArray | null;
           while ((match = regex.exec(sanitizedText)) !== null) {
             wordsWithIndices.push({ word: match[0], charIndex: match.index });
           }
 
-          let playfulStyles = "border-l-4 border-transparent pl-4"; // Default
+          let playfulStyles = 'border-l-4 border-transparent pl-4';
           if (isH2) {
-            playfulStyles = "text-3xl md:text-4xl font-extrabold text-blue-600 border-b-4 border-blue-300 pb-2 mt-8 mb-4";
+            playfulStyles = 'text-3xl md:text-4xl font-extrabold text-primary border-b-4 border-primary/40 pb-2 mt-8 mb-4';
           } else if (isH3) {
-            playfulStyles = "text-2xl md:text-3xl font-bold text-teal-600 border-l-4 border-teal-400 pl-4 py-1 mt-6 mb-3";
+            playfulStyles = 'text-2xl md:text-3xl font-bold text-teal-600 border-l-4 border-teal-400 pl-4 py-1 mt-6 mb-3';
           } else if (isBullet) {
-            playfulStyles = "flex items-start ml-4 md:ml-8 my-2 relative before:content-['•'] before:text-blue-500 before:font-bold before:absolute before:-left-4 before:top-0";
+            playfulStyles = "flex items-start ml-4 md:ml-8 my-2 relative before:content-['•'] before:text-primary before:font-bold before:absolute before:-left-4 before:top-0";
           }
 
+          const activeWordCharIndex = playingWordIndex?.p === i ? playingWordIndex.charIndex : null;
+
           return (
-            <p 
-              key={i} 
+            <p
+              key={i}
               id={`para-${i}`}
               className={cn(
-                "transition-all duration-500 ease-out whitespace-pre-wrap",
+                'transition-all duration-500 ease-out whitespace-pre-wrap',
                 playfulStyles,
                 settings.readingFocusEnabled
-                  ? focusedIndex === i || (playingWordIndex?.p === i)
-                    ? "opacity-100 blur-none scale-[1.02] shadow-sm"
+                  ? focusedIndex === i || activeWordCharIndex !== null
+                    ? 'opacity-100 blur-none scale-[1.02] shadow-sm'
                     : focusedIndex === -1 && playingWordIndex === null
-                      ? "opacity-100" 
-                      : "opacity-30 blur-[2px]"
-                  : "opacity-100"
+                      ? 'opacity-100'
+                      : 'opacity-30 blur-[2px]'
+                  : 'opacity-100'
               )}
               style={{ marginBottom: isH2 || isH3 ? undefined : `${settings.paragraphSpacing}px` }}
               onMouseEnter={() => setFocusedIndex(i)}
@@ -267,20 +287,22 @@ export default function LexiMode() {
             >
               <span className="inline-block w-full">
                 {wordsWithIndices.map((w, j) => {
-                  const isPlayingWord = playingWordIndex?.p === i && 
-                                        w.charIndex >= playingWordIndex.charIndex && 
-                                        (j === wordsWithIndices.length - 1 || wordsWithIndices[j+1].charIndex > playingWordIndex.charIndex);
-                                        
-                  // We also highlight non-whitespace words that match the current spoken index
+                  const isPlayingWord =
+                    activeWordCharIndex !== null &&
+                    w.charIndex >= activeWordCharIndex &&
+                    (j === wordsWithIndices.length - 1 || wordsWithIndices[j + 1].charIndex > activeWordCharIndex);
+
                   const isCurrentlySpoken = isPlayingWord && w.word.trim().length > 0;
 
                   return (
-                    <span 
-                      key={j} 
+                    <span
+                      key={j}
                       className={cn(
-                        "transition-colors duration-150 rounded px-0.5",
-                        isCurrentlySpoken ? "bg-amber-300 text-amber-900 ring-2 ring-amber-200 font-medium" : "",
-                        settings.readAloudEnabled && !isCurrentlySpoken && w.word.trim().length > 0 ? "hover:bg-primary/10 cursor-pointer" : ""
+                        'transition-colors duration-150 rounded px-0.5',
+                        isCurrentlySpoken ? 'bg-amber-300 text-amber-900 ring-2 ring-amber-200 font-medium' : '',
+                        settings.readAloudEnabled && !isCurrentlySpoken && w.word.trim().length > 0
+                          ? 'hover:bg-primary/10 cursor-pointer'
+                          : ''
                       )}
                     >
                       {w.word}
@@ -294,14 +316,14 @@ export default function LexiMode() {
         </div>
       </div>
 
-      {/* Reading Aids */}
-      {settings.readingRulerEnabled && <ReadingRuler />}
+      {/* Reading Aids (mount when either ruler or mask is enabled) */}
+      {(settings.readingRulerEnabled || settings.readingMaskEnabled) && <ReadingRuler />}
 
       {/* Toolbar */}
       <LexiToolbar />
-      
-      {/* AI Chatbot Sidebar */}
-      <ChatbotSidebar documentId={id || ''} />
+
+      {/* AI Chatbot Sidebar (persisted notes only) */}
+      {!isTransient && <ChatbotSidebar documentId={id || ''} />}
     </div>
   );
 }

@@ -2,7 +2,7 @@ require('dotenv').config();
 const { ChatGoogleGenerativeAI } = require('@langchain/google-genai');
 
 try {
-  console.log('Key:', process.env.GEMINI_API_KEY);
+  console.log('Key configured:', Boolean(process.env.GEMINI_API_KEY));
   const model = new ChatGoogleGenerativeAI({
     modelName: 'gemini-1.5-flash',
     apiKey: process.env.GEMINI_API_KEY,

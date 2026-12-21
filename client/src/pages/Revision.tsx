@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, BookOpenCheck, Calendar, Loader2, Send, CheckCircle } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 
@@ -38,7 +38,11 @@ export default function Revision() {
     setIsGenerating(true);
     
     const note = notes.find(n => n.id === noteId);
-    if (!note) return;
+    if (!note) {
+      setError('Note not found. Please refresh your library and try again.');
+      setIsGenerating(false);
+      return;
+    }
 
     try {
       const response = await apiFetch('/api/rag/revision/generate', {
@@ -46,7 +50,7 @@ export default function Revision() {
         body: JSON.stringify({ content: note.content })
       });
 
-      const data = await response.json();
+      const data = await readJsonSafe(response);
       if (!response.ok) throw new Error(data.error || 'Failed to generate questions');
       
       setQuestions(data.questions);
@@ -59,7 +63,11 @@ export default function Revision() {
 
   const handleSubmitAnswers = async () => {
     const note = notes.find(n => n.id === selectedNote);
-    if (!note) return;
+    if (!note) {
+      setError('Note not found. Please reopen this revision session.');
+      setIsGrading(false);
+      return;
+    }
 
     setIsGrading(true);
     setError(null);
@@ -75,7 +83,7 @@ export default function Revision() {
         body: JSON.stringify({ content: note.content, qaPairs })
       });
 
-      const data = await response.json();
+      const data = await readJsonSafe(response);
       if (!response.ok) throw new Error(data.error || 'Failed to grade answers');
       
       setGrades(data.grades);

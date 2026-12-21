@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, XCircle, BrainCircuit } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 import { cn } from '../lib/utils';
 
 interface Question {
@@ -15,9 +15,13 @@ interface Question {
 export default function QuizMode() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { notes, loadNotes, isInitialized } = useNotesStore();
-  
-  const [note, setNote] = useState(notes.find(n => n.id === id));
+
+  const transientNote = (location.state as { transientNote?: { id: string; title: string; content: string } } | null)?.transientNote;
+  const isTransient = Boolean(transientNote);
+
+  const [note, setNote] = useState<any>(transientNote || notes.find(n => n.id === id));
   
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentQIndex, setCurrentQIndex] = useState(0);
@@ -34,8 +38,34 @@ export default function QuizMode() {
     if (!isInitialized) loadNotes();
   }, [isInitialized, loadNotes]);
 
+  const generateQuiz = useCallback(async (content: string) => {
+    try {
+      setError('');
+      setLoading(true);
+      const res = await apiFetch('/api/quiz/generate', {
+        method: 'POST',
+        body: JSON.stringify({ documentId: id, content })
+      });
+
+      const data = await readJsonSafe(res);
+      if (!res.ok) throw new Error(data.error || 'Failed to generate quiz.');
+      if (data.error) throw new Error(data.error);
+
+      if (data.questions && Array.isArray(data.questions)) {
+        setQuestions(data.questions);
+      } else {
+        throw new Error('Invalid format received from AI.');
+      }
+    } catch (err: any) {
+      console.error(err);
+      setError('Failed to generate quiz. ' + (err.message || 'Please try again.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
   useEffect(() => {
-    const n = notes.find(n => n.id === id);
+    const n = transientNote || notes.find(item => item.id === id);
     if (n) {
       setNote(n);
       if (generatedForRef.current !== n.id) {
@@ -43,48 +73,17 @@ export default function QuizMode() {
         generateQuiz(n.content);
       }
     }
-  }, [notes, id]);
+  }, [notes, id, transientNote, generateQuiz]);
 
   useEffect(() => {
-    if (quizFinished && !resultSavedRef.current && id && questions.length > 0) {
+    if (quizFinished && !isTransient && !resultSavedRef.current && id && questions.length > 0) {
       resultSavedRef.current = true;
       apiFetch(`/api/notes/${encodeURIComponent(id)}/quiz-results`, {
         method: 'POST',
         body: JSON.stringify({ score, total: questions.length })
       }).catch((err) => console.warn('Failed to persist quiz result:', err));
     }
-  }, [quizFinished, id, score, questions.length]);
-
-  const generateQuiz = async (content: string) => {
-    try {
-      setLoading(true);
-      const res = await apiFetch('/api/quiz/generate', {
-        method: 'POST',
-        body: JSON.stringify({ documentId: id, content })
-      });
-      
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch (e) {
-        throw new Error(`Server returned non-JSON response. Status: ${res.status}. Output: ${text.substring(0, 100)}...`);
-      }
-      
-      if (data.error) throw new Error(data.error);
-      
-      if (data.questions && Array.isArray(data.questions)) {
-        setQuestions(data.questions);
-      } else {
-        throw new Error("Invalid format received from AI.");
-      }
-    } catch (err: any) {
-      console.error(err);
-      setError("Failed to generate quiz. " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [quizFinished, isTransient, id, score, questions.length]);
 
   const handleOptionClick = (idx: number) => {
     if (selectedOption !== null) return; // prevent multiple clicks
@@ -124,12 +123,23 @@ export default function QuizMode() {
         <XCircle className="w-20 h-20 text-red-500 mb-6" />
         <h1 className="text-3xl font-bold text-foreground mb-4">Oops!</h1>
         <p className="text-muted-foreground text-lg max-w-md">{error}</p>
-        <button 
-          onClick={() => navigate('/quizhub')}
-          className="mt-8 px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl"
-        >
-          Back to Quiz Maker
-        </button>
+        <div className="flex gap-3 mt-8">
+          <button
+            onClick={() => {
+              generatedForRef.current = note.id;
+              generateQuiz(note.content);
+            }}
+            className="px-6 py-3 border-2 border-primary text-primary font-bold rounded-xl hover:bg-primary/10 transition-colors"
+          >
+            Try Again
+          </button>
+          <button 
+            onClick={() => navigate('/quizhub')}
+            className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl"
+          >
+            Back to Quiz Maker
+          </button>
+        </div>
       </div>
     );
   }
@@ -208,7 +218,7 @@ export default function QuizMode() {
             const isWrongSelected = isSelected && !isCorrect;
             
             // Determine styling based on state
-            let optionStyles = "border-border hover:border-primary/50 hover:bg-muted bg-card text-card-foreground";
+            let optionStyles = "border-border hover:border-primary/50 hover:bg-muted bg-background text-foreground";
             
             if (selectedOption !== null) {
               if (isCorrect) {

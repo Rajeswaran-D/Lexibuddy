@@ -28,3 +28,13 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   return response;
 }
+
+export async function readJsonSafe(response: Response): Promise<any> {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Server returned a non-JSON response (HTTP ${response.status}).`);
+  }
+}

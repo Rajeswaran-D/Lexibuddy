@@ -79,6 +79,21 @@ export const useLexiModeStore = create<LexiModeState>()(
     }),
     {
       name: 'leximode-settings',
+      partialize: (state) => ({
+        theme: state.theme,
+        fontSize: state.fontSize,
+        lineHeight: state.lineHeight,
+        letterSpacing: state.letterSpacing,
+        wordSpacing: state.wordSpacing,
+        paragraphSpacing: state.paragraphSpacing,
+        fontFamily: state.fontFamily,
+        textAlign: state.textAlign,
+        pageWidth: state.pageWidth,
+        readingRulerEnabled: state.readingRulerEnabled,
+        readingMaskEnabled: state.readingMaskEnabled,
+        readingFocusEnabled: state.readingFocusEnabled,
+        ttsRate: state.ttsRate,
+      }),
     }
   )
 );

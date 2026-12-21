@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, FileText, Calendar, Loader2, BookOpen } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 import { format } from 'date-fns';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -48,14 +48,16 @@ export default function Summariser() {
         body: JSON.stringify({ content: note.content })
       });
 
-      const data = await response.json();
+      const data = await readJsonSafe(response);
 
       if (!response.ok) {
         throw new Error(data.error || 'Failed to generate summary');
       }
 
       setSummary(data.summary);
-      saveSummary(noteId, data.summary).catch((err) => console.warn('Failed to persist summary:', err));
+      saveSummary(noteId, data.summary).catch(() =>
+        setError('Summary generated, but failed to save it to MySQL.')
+      );
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred while generating the summary.');
     } finally {

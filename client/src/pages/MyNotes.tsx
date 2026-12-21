@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Search, Trash2, Edit2, FileText, Calendar } from 'lucide-react';
+import { ArrowLeft, Search, Trash2, FileText, Calendar } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
 import { format } from 'date-fns';
 
@@ -8,6 +8,19 @@ export default function MyNotes() {
   const navigate = useNavigate();
   const { notes, loadNotes, isInitialized, deleteNote } = useNotesStore();
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDelete = async (id: string, title: string) => {
+    if (!window.confirm(`Delete "${title}"? This will also remove its saved chat, flashcards, and quiz history.`)) {
+      return;
+    }
+    setDeleteError(null);
+    try {
+      await deleteNote(id);
+    } catch (err: any) {
+      setDeleteError(err.message || 'Failed to delete note.');
+    }
+  };
 
   useEffect(() => {
     if (!isInitialized) {
@@ -56,6 +69,12 @@ export default function MyNotes() {
           {notes.length} {notes.length === 1 ? 'document' : 'documents'} available for reading.
         </p>
 
+        {deleteError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6">
+            {deleteError}
+          </div>
+        )}
+
         {notes.length === 0 ? (
           <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
             <FileText className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
@@ -81,7 +100,7 @@ export default function MyNotes() {
                     <span className="text-sm font-semibold">{format(new Date(note.createdAt), 'MMM d, yyyy')}</span>
                   </div>
                   <button 
-                    onClick={() => deleteNote(note.id)}
+                    onClick={() => handleDelete(note.id, note.title)}
                     className="text-muted-foreground hover:text-red-500 transition-colors p-2 rounded-full hover:bg-red-50"
                     title="Delete Note"
                   >

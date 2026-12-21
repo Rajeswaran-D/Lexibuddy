@@ -60,7 +60,7 @@ export default function ChatHub() {
                 key={note.id}
                 className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-6 hover:shadow-2xl hover:border-primary/50 hover:-translate-y-2 transition-all group flex flex-col h-full shadow-md relative overflow-hidden"
               >
-                <div className="absolute top-0 right-0 w-32 h-32 bg-slate-50 relative overflow-hidden0/10 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none" />
+                <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none" />
                 
                 <div className="flex justify-between items-start mb-4 relative z-10">
                   <div className="flex items-center text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-full">

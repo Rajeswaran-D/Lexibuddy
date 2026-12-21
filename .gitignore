@@ -37,3 +37,6 @@ server/build
 server/*.sqlite
 server/*.db
 server/chroma_data/
+
+# Bug Hunter run artifacts
+.bug-hunter/

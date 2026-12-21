@@ -190,9 +190,10 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 
 | Variable | Location | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `PORT` | `server/.env` | Yes (use `3001`) | `5000` | Port the Express server listens on. Must be `3001` to match default client API URL. |
-| `AUTH_SECRET` | `server/.env` | Yes | — | Secret key used to sign/verify HMAC-SHA256 authentication tokens. |
-| `GEMINI_API_KEY` | `server/.env` | Yes | — | Google Gemini API key used by `@langchain/google-genai` (`gemini-3.5-flash`). |
+| `PORT` | `server/.env` | No | `3001` | Port the Express server listens on (matches default client API URL). |
+| `AUTH_SECRET` | `server/.env` | Yes | — | Secret key used to sign/verify HMAC-SHA256 authentication tokens (required on startup). |
+| `GEMINI_API_KEY` | `server/.env` | Yes | — | Google Gemini API key used by `@langchain/google-genai`. |
+| `GEMINI_MODEL` | `server/.env` | No | `gemini-3.5-flash` | Override the Gemini model ID used across RAG and quiz endpoints. |
 | `DATABASE_URL` | `server/.env` | Yes | — | MySQL connection string used by Prisma 7 (`@prisma/adapter-mariadb`). |
 | `CHROMA_URL` | `server/.env` | No | `http://localhost:8000` | ChromaDB server URL used by the RAG client helper. |
 | `VITE_API_URL` | `client/.env` | No | `http://localhost:3001` | Backend API base URL for the React frontend. |
@@ -238,16 +239,16 @@ Base URL: `http://localhost:3001`
 | `GET` / `POST` / `DELETE` | `/api/notes/:id/chat` | *(Bearer token)* | Loads, appends (`{ role, content }`), or clears persistent RAG chat history. |
 | `GET` / `PUT` | `/api/notes/:id/flashcards` | *(Bearer token)* | Loads or saves (`{ flashcards }`) a note's flashcard deck. |
 | `GET` / `POST` | `/api/notes/:id/quiz-results` | *(Bearer token)* | Lists or records (`{ score, total }`) completed quiz attempts. |
-| `POST` | `/api/rag/embed` | `{ documentId, content }` | `{ message, chunks? }` — Chunks text, computes `Xenova/all-MiniLM-L6-v2` embeddings, and upserts to ChromaDB (skips if `documentId` is already indexed). |
-| `POST` | `/api/rag/query` | `{ documentId, query }` | `{ answer, contextChunks }` — Retrieves top 8 matching chunks from ChromaDB and answers with Gemini. |
-| `POST` | `/api/rag/summarize` | `{ content }` | `{ summary }` — Structured Markdown summary with LaTeX only for math formulas. |
-| `POST` | `/api/rag/flashcards` | `{ content }` | `{ flashcards: [{ question, answer }] }` — Array of 10 flashcards. |
-| `POST` | `/api/rag/revision/generate` | `{ content }` | `{ questions: string[] }` — Array of 3 short-answer exam questions. |
-| `POST` | `/api/rag/revision/grade` | `{ content, qaPairs: [{ question, answer }] }` | `{ grades: [{ score, feedback }] }` — Score (0–10) and feedback per question. |
-| `POST` | `/api/rag/companion` | `{ message, history?, userContext? }` | `{ answer }` — Conversational response from the Lexi study companion. |
-| `POST` | `/api/quiz/generate` | `{ documentId, content }` | `{ questions: [{ question, options, correctIndex, explanation }] }` — 5 MCQs with 4 options each (uses up to 50,000 chars of `content`). |
+| `POST` | `/api/rag/embed` | *(Bearer token)* `{ documentId, content }` | `{ message, chunks? }` — Verifies note ownership, chunks text, computes `Xenova/all-MiniLM-L6-v2` embeddings, and upserts to ChromaDB. |
+| `POST` | `/api/rag/query` | *(Bearer token)* `{ documentId, query }` | `{ answer, contextChunks }` — Verifies note ownership, retrieves top 8 chunks from ChromaDB, and answers with Gemini. |
+| `POST` | `/api/rag/summarize` | *(Bearer token)* `{ content }` | `{ summary }` — Structured Markdown summary with LaTeX only for math formulas. |
+| `POST` | `/api/rag/flashcards` | *(Bearer token)* `{ content }` | `{ flashcards: [{ question, answer }] }` — Validated array of flashcards. |
+| `POST` | `/api/rag/revision/generate` | *(Bearer token)* `{ content }` | `{ questions: string[] }` — Validated array of 3 short-answer exam questions. |
+| `POST` | `/api/rag/revision/grade` | *(Bearer token)* `{ content, qaPairs: [{ question, answer }] }` | `{ grades: [{ score, feedback }] }` — Score (0–10) and feedback per question. |
+| `POST` | `/api/rag/companion` | *(Bearer token)* `{ message, history?, userContext? }` | `{ answer }` — Conversational response personalized with the signed-in user's name. |
+| `POST` | `/api/quiz/generate` | *(Bearer token)* `{ documentId, content }` | `{ questions: [{ question, options, correctIndex, explanation }] }` — Validated 5 MCQs with 4 options each. |
 
-> Request JSON payload limit is configured to `50mb` in `server/src/index.ts` to accommodate large extracted documents.
+> Request JSON payload limits are scoped per route (`16kb` on `/api/auth`, `50mb` on `/api/notes`, `/api/rag`, and `/api/quiz`), and LLM input content is capped at 50,000 characters.
 
 ---
 
@@ -272,10 +273,8 @@ Base URL: `http://localhost:3001`
 
 ## Current Limitations & Notes
 
-- **Backend port configuration:** `server/src/index.ts` defaults to port `5000`, while the frontend calls `http://localhost:3001`. Always set `PORT=3001` in `server/.env`.
 - **Hardcoded Chroma script path:** `server/package.json`'s `chroma` script points to a developer-specific Windows path for `chroma.exe`. Use `docker compose up -d chromadb` or invoke `chroma` from your own environment instead.
 - **Database & auth live:** MySQL (`lexilens_v2`) stores `User`, `Note` (including cached `summary`), `ChatMessage`, `QuizResult`, and `FlashcardSet` via Prisma 7 (`server/prisma/schema.prisma`, `server/prisma.config.ts`, `server/src/db.ts`). Existing browser IndexedDB notes migrate automatically upon sign-in/registration. Vector embeddings remain in ChromaDB (`CHROMA_URL`, default `http://localhost:8000`).
-- **Reading Mask toggle behavior:** In `client/src/pages/LexiMode.tsx`, `<ReadingRuler />` (which renders both the Reading Ruler and Reading Mask overlays) is currently mounted only when **Reading Ruler** is enabled. Enable Reading Ruler alongside Reading Mask to display the letterbox overlay.
 - **First-run embedding download:** The first call to `/api/rag/embed` or `/api/rag/query` downloads the `Xenova/all-MiniLM-L6-v2` model weights locally, so initial indexing may take longer than subsequent calls.
 - **ChromaDB URL:** Configured via `CHROMA_URL` (defaults to `http://localhost:8000`).
 - **No automated test suite or production server build script:** `server/package.json` currently has no `build` script or test runner configured.

@@ -7,7 +7,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useChatStore } from '../../store/useChatStore';
 import { useNotesStore } from '../../store/useNotesStore';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, readJsonSafe } from '../../lib/api';
 import { cn } from '../../lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -21,6 +21,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
   const location = useLocation();
   const [input, setInput] = useState('');
   const [isEmbedding, setIsEmbedding] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -56,9 +57,9 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Embed document when opened if not embedded yet
+  // Embed document when opened if not embedded yet (skip transient views)
   useEffect(() => {
-    if (isOpen && currentNote) {
+    if (isOpen && currentNote && !isTransient) {
       const embedNote = async () => {
         try {
           setIsEmbedding(true);
@@ -90,7 +91,9 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
         method: 'POST',
         body: JSON.stringify({ role: 'user', content: userMessage })
-      }).catch((err) => console.warn('Failed to persist user message:', err));
+      })
+        .then((res) => { if (!res.ok) throw new Error('save failed'); })
+        .catch(() => setSyncError('Could not save chat history to MySQL.'));
     }
 
     try {
@@ -99,7 +102,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
         body: JSON.stringify({ documentId, query: userMessage })
       });
 
-      const data = await response.json();
+      const data = await readJsonSafe(response);
       
       if (response.ok) {
         addMessage({ id: uuidv4(), role: 'assistant', content: data.answer });
@@ -107,12 +110,14 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
           apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
             method: 'POST',
             body: JSON.stringify({ role: 'assistant', content: data.answer })
-          }).catch((err) => console.warn('Failed to persist assistant message:', err));
+          })
+            .then((res) => { if (!res.ok) throw new Error('save failed'); })
+            .catch(() => setSyncError('Could not save chat history to MySQL.'));
         }
       } else {
-        addMessage({ id: uuidv4(), role: 'assistant', content: "Sorry, I ran into an error processing that." });
+        addMessage({ id: uuidv4(), role: 'assistant', content: data.error || "Sorry, I ran into an error processing that." });
       }
-    } catch (error) {
+    } catch {
       addMessage({ id: uuidv4(), role: 'assistant', content: "Network error connecting to AI engine." });
     } finally {
       setLoading(false);
@@ -121,17 +126,20 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
 
   const handleClearChat = async () => {
     setMessages([]);
+    setSyncError(null);
     if (!isTransient && documentId) {
       apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`, {
         method: 'DELETE'
-      }).catch((err) => console.warn('Failed to clear chat history:', err));
+      })
+        .then((res) => { if (!res.ok) throw new Error('clear failed'); })
+        .catch(() => setSyncError('Could not clear saved chat history.'));
     }
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed top-0 right-0 bottom-0 w-full md:w-[450px] bg-white border-l border-border shadow-2xl z-50 flex flex-col animate-fade-in font-sans">
+    <div className="fixed top-0 right-0 bottom-0 w-full md:w-[450px] bg-background text-foreground border-l border-border shadow-2xl z-50 flex flex-col animate-fade-in font-sans">
       {/* Header */}
       <div className="p-4 border-b border-border flex justify-between items-center bg-primary/5">
         <div className="flex items-center">
@@ -158,7 +166,12 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-slate-50">
+      <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-muted/40">
+        {syncError && (
+          <div className="text-xs bg-amber-500/15 border border-amber-500/30 text-amber-700 rounded-xl px-3 py-2">
+            {syncError}
+          </div>
+        )}
         {messages.length === 0 && (
           <div className="text-center text-muted-foreground mt-10">
             <Bot className="w-12 h-12 mx-auto mb-4 opacity-20" />
@@ -180,7 +193,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
                 "py-3 px-5 rounded-2xl text-lg leading-relaxed shadow-sm flex items-center",
                 msg.role === 'user' 
                   ? "bg-primary text-primary-foreground rounded-tr-none text-left" 
-                  : "bg-white text-slate-800 rounded-tl-none border border-border text-left"
+                  : "bg-background text-foreground rounded-tl-none border border-border text-left"
               )}>
                 <div className={cn(
                   "markdown-body w-full", 
@@ -222,7 +235,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       </div>
 
       {/* Input */}
-      <div className="p-4 border-t border-border bg-white">
+      <div className="p-4 border-t border-border bg-background">
         <form onSubmit={handleSubmit} className="relative">
           <input 
             type="text" 
@@ -230,7 +243,7 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isLoading || isEmbedding}
-            className="w-full pl-4 pr-12 py-3 bg-muted border-transparent focus:bg-white border rounded-full focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-base transition-all disabled:opacity-50"
+            className="w-full pl-4 pr-12 py-3 bg-muted text-foreground border-transparent focus:bg-background border rounded-full focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 text-base transition-all disabled:opacity-50"
           />
           <button 
             type="submit"

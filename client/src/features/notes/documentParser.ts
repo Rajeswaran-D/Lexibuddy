@@ -19,7 +19,7 @@ export const parsePdf = async (file: File): Promise<string> => {
     const page = await pdf.getPage(i);
     const textContent = await page.getTextContent();
     
-    const items = textContent.items as any[];
+    const items = [...(textContent.items as any[])];
     
     // Sort items top-to-bottom (highest Y first), then left-to-right
     items.sort((a, b) => {
@@ -28,8 +28,11 @@ export const parsePdf = async (file: File): Promise<string> => {
       return a.transform[4] - b.transform[4];
     });
 
+    const getFontSize = (item: any) =>
+      Math.hypot(item.transform?.[0] || 0, item.transform?.[1] || 0) || item.height || 0;
+
     // Estimate base font size for the page to detect headings
-    const fontSizes = items.map(item => item.transform[0]).filter(size => size > 0);
+    const fontSizes = items.map(getFontSize).filter(size => size > 0);
     fontSizes.sort((a, b) => a - b);
     const medianFontSize = fontSizes[Math.floor(fontSizes.length / 2)] || 12;
 
@@ -45,7 +48,7 @@ export const parsePdf = async (file: File): Promise<string> => {
       }
       
       const currentY = item.transform[5];
-      const currentFontSize = item.transform[0];
+      const currentFontSize = getFontSize(item);
       
       // If we jumped to a new line
       if (lastY !== null && Math.abs(currentY - lastY) > 5) {
@@ -104,15 +107,16 @@ export const parseImage = async (file: File): Promise<string> => {
 };
 
 export const parseFile = async (file: File): Promise<string> => {
-  const type = file.type;
-  
-  if (type === 'text/plain') {
+  const type = (file.type || '').toLowerCase();
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+
+  if (type === 'text/plain' || (!type && ext === 'txt') || ext === 'txt') {
     return parseTxt(file);
-  } else if (type === 'application/pdf') {
+  } else if (type === 'application/pdf' || (!type && ext === 'pdf') || ext === 'pdf') {
     return parsePdf(file);
-  } else if (type.startsWith('image/')) {
+  } else if (type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext)) {
     return parseImage(file);
   } else {
-    throw new Error(`Unsupported file type: ${type}`);
+    throw new Error(`Unsupported file type: ${type || ext || 'unknown'}`);
   }
 };

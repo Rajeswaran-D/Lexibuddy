@@ -1,10 +1,13 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Bot, Sparkles, Loader2 } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { X, Send, Bot, Sparkles, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import { useNotesStore } from '../store/useNotesStore';
 import { useLexiModeStore } from '../store/useLexiModeStore';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 
 interface ChatMessage {
   id: string;
@@ -53,22 +56,29 @@ export default function CompanionWidget() {
     setIsLoading(true);
 
     try {
-      // Build user context
-      const notesContext = notes.map(n => `- ${n.title}: ${n.preview}`).join('\n');
-      const userContext = `User Settings: Theme is ${theme}\n\nUser Notes in Library:\n${notesContext}`;
+      // Cap context size to recent notes and recent turns to avoid unbounded token growth
+      const notesContext = notes
+        .slice(0, 20)
+        .map(n => `- ${n.title}: ${n.preview.slice(0, 160)}`)
+        .join('\n');
+      const userContext = `User Settings: Theme is ${theme}\n\nRecent Notes in Library (${notes.length} total):\n${notesContext}`;
+
+      const recentHistory = messages
+        .filter(m => m.id !== 'init')
+        .slice(-16)
+        .map(m => ({ role: m.role, content: m.content }));
 
       const response = await apiFetch('/api/rag/companion', {
         method: 'POST',
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           message: userMsg.content,
-          history: messages.map(m => ({ role: m.role, content: m.content })),
-          userContext
+          history: recentHistory,
+          userContext,
         }),
       });
 
-      if (!response.ok) throw new Error('Failed to get response');
-      
-      const data = await response.json();
+      const data = await readJsonSafe(response);
+      if (!response.ok) throw new Error(data.error || 'Failed to get response');
       
       const aiMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -150,7 +160,9 @@ export default function CompanionWidget() {
               >
                 {msg.role === 'assistant' ? (
                   <div className="prose prose-sm max-w-none prose-p:leading-relaxed prose-headings:text-slate-800">
-                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                      {msg.content}
+                    </ReactMarkdown>
                   </div>
                 ) : (
                   msg.content

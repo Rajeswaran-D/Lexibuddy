@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, Layers, Calendar, Loader2, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 import { format } from 'date-fns';
-import { cn } from '../lib/utils';
 
 interface Flashcard {
   question: string;
@@ -24,6 +23,15 @@ export default function Flashcards() {
   // Deck state
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const navTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isInitialized) loadNotes();
@@ -65,7 +73,7 @@ export default function Flashcards() {
         body: JSON.stringify({ content: note.content })
       });
 
-      const data = await response.json();
+      const data = await readJsonSafe(response);
 
       if (!response.ok) {
         throw new Error(data.error || 'Failed to generate flashcards');
@@ -75,7 +83,9 @@ export default function Flashcards() {
       apiFetch(`/api/notes/${encodeURIComponent(noteId)}/flashcards`, {
         method: 'PUT',
         body: JSON.stringify({ flashcards: data.flashcards })
-      }).catch((err) => console.warn('Failed to persist flashcards:', err));
+      })
+        .then((res) => { if (!res.ok) throw new Error('save failed'); })
+        .catch(() => setError('Deck generated, but failed to save it to MySQL.'));
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred while generating flashcards.');
     } finally {
@@ -84,18 +94,32 @@ export default function Flashcards() {
   };
 
   const handleNext = () => {
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
     if (currentIndex < cards.length - 1) {
       setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(prev => prev + 1), 150); // slight delay for smooth transition
+      navTimerRef.current = window.setTimeout(() => {
+        setCurrentIndex(prev => Math.min(prev + 1, cards.length - 1));
+        navTimerRef.current = null;
+      }, 150);
     }
   };
 
   const handlePrev = () => {
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
     if (currentIndex > 0) {
       setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(prev => prev - 1), 150);
+      navTimerRef.current = window.setTimeout(() => {
+        setCurrentIndex(prev => Math.max(prev - 1, 0));
+        navTimerRef.current = null;
+      }, 150);
     }
   };
+
+  const activeCard = cards[Math.min(Math.max(currentIndex, 0), Math.max(cards.length - 1, 0))];
 
   return (
     <div className="min-h-screen bg-slate-50 relative overflow-hidden p-4 md:p-6 pb-24 md:pb-6  animate-fade-in flex flex-col">
@@ -164,7 +188,7 @@ export default function Flashcards() {
                    >
                       <span className="absolute top-6 left-6 text-pink-400 font-bold tracking-widest text-sm uppercase">Question</span>
                       <h3 className="text-2xl sm:text-3xl font-extrabold text-foreground leading-relaxed px-4">
-                        {cards[currentIndex].question}
+                        {activeCard?.question}
                       </h3>
                       <span className="absolute bottom-6 text-muted-foreground/50 text-sm flex items-center font-semibold">
                         <RotateCcw className="w-4 h-4 mr-2" /> Click to flip
@@ -182,7 +206,7 @@ export default function Flashcards() {
                    >
                       <span className="absolute top-6 left-6 text-indigo-400 font-bold tracking-widest text-sm uppercase">Answer</span>
                       <p className="text-xl sm:text-2xl text-foreground font-semibold leading-relaxed px-4 overflow-y-auto max-h-[250px]">
-                        {cards[currentIndex].answer}
+                        {activeCard?.answer}
                       </p>
                    </div>
                  </div>

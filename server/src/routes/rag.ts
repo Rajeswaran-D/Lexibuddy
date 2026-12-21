@@ -1,113 +1,146 @@
 import { Router } from 'express';
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { PromptTemplate } from '@langchain/core/prompts';
 import { StringOutputParser } from '@langchain/core/output_parsers';
 import { RunnableSequence } from '@langchain/core/runnables';
 import { pipeline } from '@xenova/transformers';
+import { prisma } from '../db';
+import { type AuthenticatedRequest } from '../lib/auth';
 import { getCollection } from '../lib/chroma';
+import { createGeminiModel, extractJson, truncateContent } from '../lib/llm';
 
 const router = Router();
 
-// Lazy load the embedding pipeline
-let extractor: any = null;
-const getExtractor = async () => {
-  if (!extractor) {
-    // Xenova/all-MiniLM-L6-v2 is ultra fast and creates 384-dimensional embeddings
-    extractor = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+// Lazy load the embedding pipeline (cache in-flight Promise to avoid duplicate cold-start downloads)
+let extractorPromise: Promise<any> | null = null;
+const getExtractor = () => {
+  if (!extractorPromise) {
+    extractorPromise = pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2').catch((err) => {
+      extractorPromise = null;
+      throw err;
+    });
   }
-  return extractor;
+  return extractorPromise;
 };
 
+// Deduplicate concurrent embedding requests per documentId
+const inFlightEmbeds = new Map<string, Promise<{ message: string; chunks?: number }>>();
+
+function isValidId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 191;
+}
+
 // Route: Embed Document
-router.post('/embed', async (req, res) => {
+router.post('/embed', async (req: AuthenticatedRequest, res) => {
   try {
-    const { documentId, content } = req.body;
-    
-    if (!documentId || !content) {
-      return res.status(400).json({ error: 'Missing documentId or content' });
+    const documentId = req.body?.documentId;
+    const content = req.body?.content;
+
+    if (!isValidId(documentId) || typeof content !== 'string' || !content.trim()) {
+      res.status(400).json({ error: 'Valid documentId and content are required.' });
+      return;
     }
 
-    const collection = await getCollection();
-    const existing = await collection.get({ where: { documentId } });
-    if (existing && existing.ids && existing.ids.length > 0) {
-      return res.status(200).json({ message: 'Document already embedded' });
-    }
-
-    // Split text into chunks optimized for precision
-    const splitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 500,
-      chunkOverlap: 100,
+    const ownedNote = await prisma.note.findFirst({
+      where: { id: documentId, userId: req.user!.id },
+      select: { id: true },
     });
-    
-    const docs = await splitter.createDocuments([content]);
-    const texts = docs.map(d => d.pageContent);
-    
-    const embedder = await getExtractor();
-    
-    // Process embeddings concurrently for massive speedup
-    const embedPromises = texts.map((text, i) => {
-      return embedder(text, { pooling: 'mean', normalize: true }).then((output: any) => {
-        return {
-          id: `${documentId}-${i}`,
-          embedding: Array.from(output.data) as number[],
-          metadata: { documentId }
-        };
+    if (!ownedNote) {
+      res.status(404).json({ error: 'Note not found.' });
+      return;
+    }
+
+    const existingPromise = inFlightEmbeds.get(documentId);
+    if (existingPromise) {
+      const result = await existingPromise;
+      res.status(200).json(result);
+      return;
+    }
+
+    const embedTask = (async () => {
+      const collection = await getCollection();
+      const existing = await collection.get({ where: { documentId } });
+      if (existing && existing.ids && existing.ids.length > 0) {
+        return { message: 'Document already embedded' };
+      }
+
+      const { RecursiveCharacterTextSplitter } = await import('@langchain/textsplitters');
+      const splitter = new RecursiveCharacterTextSplitter({
+        chunkSize: 500,
+        chunkOverlap: 100,
       });
-    });
 
-    const embeddedResults = await Promise.all(embedPromises);
-    
-    const ids = embeddedResults.map(r => r.id);
-    const embeddings = embeddedResults.map(r => r.embedding);
-    const metadatas = embeddedResults.map(r => r.metadata);
-    
-    await collection.upsert({
-      ids,
-      embeddings,
-      metadatas,
-      documents: texts,
-    });
-    
-    res.status(200).json({ message: 'Document embedded successfully', chunks: texts.length });
-  } catch (error: any) {
+      const docs = await splitter.createDocuments([truncateContent(content, 200000)]);
+      const texts = docs.map((d) => d.pageContent);
+      const embedder = await getExtractor();
+
+      const embeddedResults = await Promise.all(
+        texts.map((text, i) =>
+          embedder(text, { pooling: 'mean', normalize: true }).then((output: any) => ({
+            id: `${documentId}-${i}`,
+            embedding: Array.from(output.data) as number[],
+            metadata: { documentId },
+          }))
+        )
+      );
+
+      await collection.upsert({
+        ids: embeddedResults.map((r) => r.id),
+        embeddings: embeddedResults.map((r) => r.embedding),
+        metadatas: embeddedResults.map((r) => r.metadata),
+        documents: texts,
+      });
+
+      return { message: 'Document embedded successfully', chunks: texts.length };
+    })();
+
+    inFlightEmbeds.set(documentId, embedTask);
+    try {
+      const result = await embedTask;
+      res.status(200).json(result);
+    } finally {
+      inFlightEmbeds.delete(documentId);
+    }
+  } catch (error) {
     console.error('Embed error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to embed document.' });
   }
 });
 
 // Route: Query Document
-router.post('/query', async (req, res) => {
+router.post('/query', async (req: AuthenticatedRequest, res) => {
   try {
-    const { documentId, query } = req.body;
-    
-    if (!documentId || !query) {
-      return res.status(400).json({ error: 'Missing documentId or query' });
+    const documentId = req.body?.documentId;
+    const query = req.body?.query;
+
+    if (!isValidId(documentId) || typeof query !== 'string' || !query.trim()) {
+      res.status(400).json({ error: 'Valid documentId and query are required.' });
+      return;
+    }
+
+    const ownedNote = await prisma.note.findFirst({
+      where: { id: documentId, userId: req.user!.id },
+      select: { id: true },
+    });
+    if (!ownedNote) {
+      res.status(404).json({ error: 'Note not found.' });
+      return;
     }
 
     const embedder = await getExtractor();
-    
-    // Get query embedding
-    const queryOutput = await embedder(query, { pooling: 'mean', normalize: true });
+    const queryOutput = await embedder(truncateContent(query, 4000), { pooling: 'mean', normalize: true });
     const queryEmbedding = Array.from(queryOutput.data) as number[];
-    
-    // Search ChromaDB with higher precision (more results)
+
     const collection = await getCollection();
     const results = await collection.query({
       queryEmbeddings: [queryEmbedding],
       nResults: 8,
-      where: { documentId }
+      where: { documentId },
     });
-    
+
     const relevantDocs = (results.documents[0] as string[]) || [];
     const context = relevantDocs.join('\n\n');
 
-    // Setup Gemini LLM for chatting (this still requires the valid API key)
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.2, // lowered temperature for more precise academic answers
-    });
+    const model = createGeminiModel(0.2);
 
     const prompt = PromptTemplate.fromTemplate(`
       You are an expert AI teaching assistant built into LexiLens, a professional study platform.
@@ -128,38 +161,30 @@ router.post('/query', async (req, res) => {
       Answer:
     `);
 
-    const chain = RunnableSequence.from([
-      prompt,
-      model,
-      new StringOutputParser()
-    ]);
-
+    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
     const answer = await chain.invoke({
-      context: context,
-      query: query
+      context,
+      query: truncateContent(query, 4000),
     });
 
     res.status(200).json({ answer, contextChunks: relevantDocs.length });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Query error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to answer question.' });
   }
 });
 
 // Route: Summarize Document
 router.post('/summarize', async (req, res) => {
   try {
-    const { content } = req.body;
-    
-    if (!content) {
-      return res.status(400).json({ error: 'Missing content' });
+    const content = req.body?.content;
+
+    if (typeof content !== 'string' || !content.trim()) {
+      res.status(400).json({ error: 'Content is required.' });
+      return;
     }
 
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.3,
-    });
+    const model = createGeminiModel(0.3);
 
     const prompt = PromptTemplate.fromTemplate(`
       You are an expert AI built into LexiLens, tasked with creating a highly effective, structured summary of the provided text.
@@ -177,35 +202,27 @@ router.post('/summarize', async (req, res) => {
       Summary:
     `);
 
-    const chain = RunnableSequence.from([
-      prompt,
-      model,
-      new StringOutputParser()
-    ]);
-
-    const summary = await chain.invoke({ content });
+    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
+    const summary = await chain.invoke({ content: truncateContent(content) });
 
     res.status(200).json({ summary });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Summarize error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to generate summary.' });
   }
 });
 
 // Route: Generate Flashcards
 router.post('/flashcards', async (req, res) => {
   try {
-    const { content } = req.body;
-    
-    if (!content) {
-      return res.status(400).json({ error: 'Missing content' });
+    const content = req.body?.content;
+
+    if (typeof content !== 'string' || !content.trim()) {
+      res.status(400).json({ error: 'Content is required.' });
+      return;
     }
 
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.3,
-    });
+    const model = createGeminiModel(0.3);
 
     const prompt = PromptTemplate.fromTemplate(`
       You are an expert AI built into LexiLens, tasked with creating study flashcards from the provided text.
@@ -223,43 +240,43 @@ router.post('/flashcards', async (req, res) => {
       {content}
     `);
 
-    const chain = RunnableSequence.from([
-      prompt,
-      model,
-      new StringOutputParser()
-    ]);
+    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
+    const result = await chain.invoke({ content: truncateContent(content) });
+    const parsed = extractJson(result);
 
-    const result = await chain.invoke({ content });
-    
-    // Parse the JSON string (safely handling potential markdown backticks)
-    let cleanJsonStr = result.trim();
-    if (cleanJsonStr.startsWith('\`\`\`')) {
-       cleanJsonStr = cleanJsonStr.replace(/^\`\`\`json\n?/, '').replace(/^\`\`\`\n?/, '').replace(/\`\`\`$/, '').trim();
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every(
+        (card: any) =>
+          card &&
+          typeof card === 'object' &&
+          typeof card.question === 'string' &&
+          typeof card.answer === 'string'
+      )
+    ) {
+      res.status(502).json({ error: 'AI returned flashcards in an unexpected format.' });
+      return;
     }
-    
-    const flashcards = JSON.parse(cleanJsonStr);
 
-    res.status(200).json({ flashcards });
-  } catch (error: any) {
+    res.status(200).json({ flashcards: parsed });
+  } catch (error) {
     console.error('Flashcards error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to generate flashcards.' });
   }
 });
 
 // Route: Generate Revision Questions
 router.post('/revision/generate', async (req, res) => {
   try {
-    const { content } = req.body;
-    
-    if (!content) {
-      return res.status(400).json({ error: 'Missing content' });
+    const content = req.body?.content;
+
+    if (typeof content !== 'string' || !content.trim()) {
+      res.status(400).json({ error: 'Content is required.' });
+      return;
     }
 
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.5,
-    });
+    const model = createGeminiModel(0.5);
 
     const prompt = PromptTemplate.fromTemplate(`
       You are an expert AI professor built into LexiLens.
@@ -274,37 +291,56 @@ router.post('/revision/generate', async (req, res) => {
     `);
 
     const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const result = await chain.invoke({ content });
-    
-    let cleanJsonStr = result.trim();
-    if (cleanJsonStr.startsWith('\`\`\`')) {
-       cleanJsonStr = cleanJsonStr.replace(/^\`\`\`json\n?/, '').replace(/^\`\`\`\n?/, '').replace(/\`\`\`$/, '').trim();
+    const result = await chain.invoke({ content: truncateContent(content) });
+    const parsed = extractJson(result);
+
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((q) => typeof q === 'string' && q.trim())) {
+      res.status(502).json({ error: 'AI returned revision questions in an unexpected format.' });
+      return;
     }
-    
-    const questions = JSON.parse(cleanJsonStr);
-    res.status(200).json({ questions });
-  } catch (error: any) {
+
+    res.status(200).json({ questions: parsed });
+  } catch (error) {
     console.error('Revision generate error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to generate revision questions.' });
   }
 });
 
 // Route: Grade Revision Answers
 router.post('/revision/grade', async (req, res) => {
   try {
-    const { content, qaPairs } = req.body;
-    
-    if (!content || !qaPairs) {
-      return res.status(400).json({ error: 'Missing content or qaPairs' });
+    const content = req.body?.content;
+    const qaPairs = req.body?.qaPairs;
+
+    if (typeof content !== 'string' || !content.trim() || !Array.isArray(qaPairs) || qaPairs.length === 0) {
+      res.status(400).json({ error: 'Valid content and non-empty qaPairs array are required.' });
+      return;
     }
 
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.2,
-    });
+    if (qaPairs.length > 20) {
+      res.status(400).json({ error: 'Too many questions submitted at once.' });
+      return;
+    }
 
-    const formattedQA = qaPairs.map((qa: any, i: number) => `Q${i+1}: ${qa.question}\nStudent Answer: ${qa.answer}`).join('\n\n');
+    const validPairs = qaPairs.filter(
+      (qa: any) =>
+        qa &&
+        typeof qa === 'object' &&
+        typeof qa.question === 'string' &&
+        typeof qa.answer === 'string'
+    );
+    if (validPairs.length !== qaPairs.length) {
+      res.status(400).json({ error: 'Each qaPair must include string question and answer fields.' });
+      return;
+    }
+
+    const model = createGeminiModel(0.2);
+
+    const formattedQA = validPairs
+      .map((qa: { question: string; answer: string }, i: number) =>
+        `Q${i + 1}: ${truncateContent(qa.question, 1000)}\nStudent Answer: ${truncateContent(qa.answer, 4000)}`
+      )
+      .join('\n\n');
 
     const prompt = PromptTemplate.fromTemplate(`
       You are an expert AI professor built into LexiLens.
@@ -330,40 +366,58 @@ router.post('/revision/grade', async (req, res) => {
     `);
 
     const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const result = await chain.invoke({ content, formattedQA });
-    
-    let cleanJsonStr = result.trim();
-    if (cleanJsonStr.startsWith('\`\`\`')) {
-       cleanJsonStr = cleanJsonStr.replace(/^\`\`\`json\n?/, '').replace(/^\`\`\`\n?/, '').replace(/\`\`\`$/, '').trim();
+    const result = await chain.invoke({
+      content: truncateContent(content),
+      formattedQA,
+    });
+    const parsed = extractJson(result);
+
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== validPairs.length ||
+      !parsed.every(
+        (g: any) =>
+          g &&
+          typeof g === 'object' &&
+          typeof g.score === 'number' &&
+          Number.isFinite(g.score) &&
+          typeof g.feedback === 'string'
+      )
+    ) {
+      res.status(502).json({ error: 'AI returned grades in an unexpected format.' });
+      return;
     }
-    
-    const grades = JSON.parse(cleanJsonStr);
-    res.status(200).json({ grades });
-  } catch (error: any) {
+
+    res.status(200).json({ grades: parsed });
+  } catch (error) {
     console.error('Revision grade error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to grade revision answers.' });
   }
 });
 
 // Route: Companion Chat (Dashboard)
-router.post('/companion', async (req, res) => {
+router.post('/companion', async (req: AuthenticatedRequest, res) => {
   try {
-    const { message, history, userContext } = req.body;
-    
-    if (!message) {
-      return res.status(400).json({ error: 'Missing message' });
+    const message = req.body?.message;
+    const history = req.body?.history;
+    const userContext = req.body?.userContext;
+
+    if (typeof message !== 'string' || !message.trim()) {
+      res.status(400).json({ error: 'Message is required.' });
+      return;
     }
 
-    const model = new ChatGoogleGenerativeAI({
-      model: 'gemini-3.5-flash',
-      apiKey: process.env.GEMINI_API_KEY,
-      temperature: 0.7,
+    const dbUser = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { name: true, email: true },
     });
+    const displayName = dbUser?.name || dbUser?.email?.split('@')[0] || 'Scholar';
 
-    // Simple prompt for the companion
+    const model = createGeminiModel(0.7);
+
     const prompt = PromptTemplate.fromTemplate(`
       You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiLens.
-      Your goal is to help the user (Scholar) plan their study sessions, track progress, and stay motivated.
+      Your goal is to help the user ({userName}) plan their study sessions, track progress, and stay motivated.
       Keep your answers relatively concise, conversational, and encouraging.
 
       Here is some context about the user's current study materials and progress:
@@ -377,23 +431,40 @@ router.post('/companion', async (req, res) => {
     `);
 
     const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    
-    // Format history for the prompt
-    let formattedHistory = "";
-    if (history && Array.isArray(history)) {
-      formattedHistory = history.map(h => `${h.role === 'user' ? 'User' : 'Lexi'}: ${h.content}`).join('\n');
+
+    let formattedHistory = '';
+    if (Array.isArray(history)) {
+      formattedHistory = history
+        .filter(
+          (h: any) =>
+            h &&
+            typeof h === 'object' &&
+            (h.role === 'user' || h.role === 'assistant') &&
+            typeof h.content === 'string'
+        )
+        .slice(-16)
+        .map((h: { role: string; content: string }) =>
+          `${h.role === 'user' ? 'User' : 'Lexi'}: ${truncateContent(h.content, 2000)}`
+        )
+        .join('\n');
     }
 
-    const answer = await chain.invoke({ 
-      message, 
+    const safeContext =
+      typeof userContext === 'string' && userContext.trim()
+        ? truncateContent(userContext, 8000)
+        : 'No study materials available yet.';
+
+    const answer = await chain.invoke({
+      userName: displayName,
+      message: truncateContent(message, 4000),
       history: formattedHistory,
-      userContext: userContext || "No study materials available yet."
+      userContext: safeContext,
     });
-    
+
     res.status(200).json({ answer });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Companion chat error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to generate companion response.' });
   }
 });
 
