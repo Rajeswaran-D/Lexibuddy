@@ -26,7 +26,7 @@ An adaptive, dyslexia-friendly learning and AI study platform that transforms PD
 - **MySQL-backed storage (with automatic local migration):** Authenticated users' notes, summaries, flashcard decks, quiz results, and per-note chat histories are persisted in **MySQL** (`lexilens_v2`) via Prisma 7 (`@prisma/adapter-mariadb`). Any notes previously saved in browser IndexedDB (`LexiLensDB` / `notes` store) are automatically imported into MySQL on sign-in, preserving their IDs so existing ChromaDB embeddings stay linked.
 
 ### AI-Powered Study Suite
-All AI features are powered by **Google Gemini** (`gemini-3.5-flash`) through `@langchain/google-genai` and LangChain:
+All AI features are powered by **Groq** (default model `qwen/qwen3.8-27b`, configurable via `GROQ_MODEL`) using Groq's OpenAI-compatible Chat Completions API:
 
 - **Study Buddy (RAG Chatbot):** Splits document text into overlapping chunks (`chunkSize: 500`, `chunkOverlap: 100`), generates 384-dimensional local embeddings with `Xenova/all-MiniLM-L6-v2`, indexes them in **ChromaDB** (`lexilens_documents`), retrieves the top 8 chunks per question via cosine similarity, and renders answers with Markdown and LaTeX (`remark-math` + `rehype-katex`).
 - **Quick Summary (Summariser):** Generates structured Markdown summaries with math rendering and a one-click **"Read in LexiMode"** option that opens the summary transiently without permanently adding it to your library.
@@ -48,7 +48,7 @@ flowchart LR
     S --> DB["MySQL\n(Prisma 7 / lexilens_v2)"]
     S --> EMB["Xenova/all-MiniLM-L6-v2\n(Local 384-d embeddings)"]
     S --> CH["ChromaDB\n(CHROMA_URL / localhost:8000)"]
-    S --> GM["Google Gemini API\n(gemini-3.5-flash)"]
+    S --> GM["Groq API\n(qwen/qwen3.8-27b)"]
 ```
 
 ### Tech Stack
@@ -59,7 +59,7 @@ flowchart LR
 | **Document & Math** | `pdfjs-dist`, `tesseract.js`, `react-markdown`, `remark-math`, `rehype-katex`, `katex`, `date-fns` |
 | **Client Storage** | Zustand `persist` (`localStorage`) for auth session (`lexilens-auth`) and reading settings (`leximode-settings`); `localforage` retained strictly for one-time legacy note migration |
 | **Backend** | Node.js, Express 5, TypeScript, `tsx`, `cors`, `dotenv`, built-in `crypto` (`scrypt` password hashing + HMAC-SHA256 bearer tokens) |
-| **AI & RAG** | LangChain (`langchain`, `@langchain/core`, `@langchain/google-genai`, `@langchain/textsplitters`), Google Gemini (`gemini-3.5-flash`), `@xenova/transformers` (`Xenova/all-MiniLM-L6-v2`) |
+| **AI & RAG** | Groq API (`qwen/qwen3.8-27b` default, configurable via `GROQ_MODEL`), `@langchain/textsplitters`, `@xenova/transformers` (`Xenova/all-MiniLM-L6-v2`) |
 | **Vector & Relational DB** | **MySQL** (`mysql:8.4` in Docker Compose or local MySQL) with Prisma 7 (`@prisma/adapter-mariadb`) for users, notes, summaries, chat history, flashcard decks, and quiz results; **ChromaDB** (`localhost:8000`) for RAG vector embeddings |
 | **Linting** | `oxlint` (client) |
 
@@ -69,6 +69,9 @@ flowchart LR
 
 ```text
 Lexibuddy/
+├── package.json                    # Root single-command launcher scripts
+├── scripts/
+│   └── dev.cjs                     # Starts client, API server, and ChromaDB together
 ├── docker-compose.yml              # ChromaDB and MySQL services
 ├── client/                         # React + Vite + TypeScript frontend
 │   ├── public/
@@ -108,7 +111,7 @@ Lexibuddy/
 
 - **Node.js** (v18+ recommended) and **npm**
 - **Docker & Docker Compose** (recommended for running ChromaDB and optionally MySQL) — or a standalone local `chroma` CLI and/or local MySQL server
-- **Google Gemini API Key** (`GEMINI_API_KEY`) for all AI features
+- **Groq API Key** (`GROQ_API_KEY`) for all AI features
 
 ---
 
@@ -120,6 +123,16 @@ Lexibuddy/
 git clone https://github.com/Rajeswaran-D/Lexibuddy.git
 cd Lexibuddy
 ```
+
+### Quick Start (Single Command)
+
+Once dependencies are installed in `client/` and `server/` and `server/.env` is configured (see steps below), start **ChromaDB, the Express API server, and the Vite frontend together** from the repository root:
+
+```bash
+npm run dev
+```
+
+*(Use `npm run dev:app` if you already run ChromaDB separately via Docker Compose. Press `Ctrl+C` to stop all started services cleanly.)*
 
 ### 2. Start ChromaDB (and optional MySQL)
 
@@ -151,7 +164,8 @@ Create a `server/.env` file:
 
 ```env
 PORT=3001
-GEMINI_API_KEY=your_gemini_api_key_here
+GROQ_API_KEY=gsk_your_groq_api_key_here
+GROQ_MODEL=qwen/qwen3.8-27b
 
 # Optional (only needed when using Prisma / MySQL; use mysqlpassword if using docker-compose.yml)
 DATABASE_URL="mysql://root:mysqlpassword@localhost:3306/lexilens_v2"
@@ -192,8 +206,8 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 | --- | --- | --- | --- | --- |
 | `PORT` | `server/.env` | No | `3001` | Port the Express server listens on (matches default client API URL). |
 | `AUTH_SECRET` | `server/.env` | Yes | — | Secret key used to sign/verify HMAC-SHA256 authentication tokens (required on startup). |
-| `GEMINI_API_KEY` | `server/.env` | Yes | — | Google Gemini API key used by `@langchain/google-genai`. |
-| `GEMINI_MODEL` | `server/.env` | No | `gemini-3.5-flash` | Override the Gemini model ID used across RAG and quiz endpoints. |
+| `GROQ_API_KEY` | `server/.env` | Yes | — | Groq API key used for chat, summaries, quizzes, flashcards, revision, and companion. |
+| `GROQ_MODEL` | `server/.env` | No | `qwen/qwen3.8-27b` | Override the Groq model ID used across RAG and quiz endpoints. |
 | `DATABASE_URL` | `server/.env` | Yes | — | MySQL connection string used by Prisma 7 (`@prisma/adapter-mariadb`). |
 | `CHROMA_URL` | `server/.env` | No | `http://localhost:8000` | ChromaDB server URL used by the RAG client helper. |
 | `VITE_API_URL` | `client/.env` | No | `http://localhost:3001` | Backend API base URL for the React frontend. |
@@ -240,7 +254,7 @@ Base URL: `http://localhost:3001`
 | `GET` / `PUT` | `/api/notes/:id/flashcards` | *(Bearer token)* | Loads or saves (`{ flashcards }`) a note's flashcard deck. |
 | `GET` / `POST` | `/api/notes/:id/quiz-results` | *(Bearer token)* | Lists or records (`{ score, total }`) completed quiz attempts. |
 | `POST` | `/api/rag/embed` | *(Bearer token)* `{ documentId, content }` | `{ message, chunks? }` — Verifies note ownership, chunks text, computes `Xenova/all-MiniLM-L6-v2` embeddings, and upserts to ChromaDB. |
-| `POST` | `/api/rag/query` | *(Bearer token)* `{ documentId, query }` | `{ answer, contextChunks }` — Verifies note ownership, retrieves top 8 chunks from ChromaDB, and answers with Gemini. |
+| `POST` | `/api/rag/query` | *(Bearer token)* `{ documentId, query }` | `{ answer, contextChunks }` — Verifies note ownership, retrieves top 8 chunks from ChromaDB, and answers with Groq. |
 | `POST` | `/api/rag/summarize` | *(Bearer token)* `{ content }` | `{ summary }` — Structured Markdown summary with LaTeX only for math formulas. |
 | `POST` | `/api/rag/flashcards` | *(Bearer token)* `{ content }` | `{ flashcards: [{ question, answer }] }` — Validated array of flashcards. |
 | `POST` | `/api/rag/revision/generate` | *(Bearer token)* `{ content }` | `{ questions: string[] }` — Validated array of 3 short-answer exam questions. |
@@ -253,6 +267,17 @@ Base URL: `http://localhost:3001`
 ---
 
 ## Available Scripts
+
+### Root (`/`)
+| Command | Action |
+| --- | --- |
+| `npm run dev` / `npm start` | Start ChromaDB (if available), Express API (`3001`), and Vite client (`5173`) together |
+| `npm run dev:app` | Start only Express API and Vite client (skip ChromaDB) |
+| `npm run dev:client` | Start only the Vite frontend |
+| `npm run dev:server` | Start only the Express API server |
+| `npm run dev:chroma` | Run the `server` ChromaDB script |
+| `npm run check:server` | Type-check the backend (`tsc --noEmit`) |
+| `npm run build:client` | Build the frontend production bundle (`vite build`) |
 
 ### Client (`client/`)
 | Command | Action |

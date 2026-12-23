@@ -1,8 +1,5 @@
 import { Router } from 'express';
-import { PromptTemplate } from '@langchain/core/prompts';
-import { StringOutputParser } from '@langchain/core/output_parsers';
-import { RunnableSequence } from '@langchain/core/runnables';
-import { createGeminiModel, extractJson, truncateContent } from '../lib/llm';
+import { extractJson, invokeLlm, truncateContent } from '../lib/llm';
 
 const router = Router();
 
@@ -42,37 +39,31 @@ router.post('/generate', async (req, res) => {
       return;
     }
 
-    const model = createGeminiModel(0.7);
+    const prompt = `
+You are an expert educator. Based on the following document context, generate exactly 5 multiple-choice questions to test a student's understanding.
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert educator. Based on the following document context, generate exactly 5 multiple-choice questions to test a student's understanding.
+Formatting Rules:
+1. You MUST respond with ONLY a valid JSON object. Do not include markdown code blocks like \`\`\`json or any other text outside the JSON.
+2. The JSON object must strictly match this schema:
+{
+  "questions": [
+    {
+      "question": "The question text here?",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctIndex": 0,
+      "explanation": "Brief explanation of why this answer is correct."
+    }
+  ]
+}
+3. Use exactly 4 options per question.
+4. Ensure correctIndex is an integer between 0 and 3 matching the correct option.
+5. The questions should be engaging and test core concepts, not trivial details.
 
-      Formatting Rules:
-      1. You MUST respond with ONLY a valid JSON object. Do not include markdown code blocks like \`\`\`json or any other text outside the JSON.
-      2. The JSON object must strictly match this schema:
-      {{
-        "questions": [
-          {{
-            "question": "The question text here?",
-            "options": ["Option A", "Option B", "Option C", "Option D"],
-            "correctIndex": 0,
-            "explanation": "Brief explanation of why this answer is correct."
-          }}
-        ]
-      }}
-      3. Use exactly 4 options per question.
-      4. Ensure correctIndex is an integer between 0 and 3 matching the correct option.
-      5. The questions should be engaging and test core concepts, not trivial details.
+Context:
+${truncateContent(content)}
+    `.trim();
 
-      Context:
-      {context}
-    `);
-
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const rawResponse = await chain.invoke({
-      context: truncateContent(content),
-    });
-
+    const rawResponse = await invokeLlm(prompt, { temperature: 0.7, maxTokens: 2500 });
     const parsedQuiz = extractJson(rawResponse);
     if (!isValidQuizPayload(parsedQuiz)) {
       res.status(502).json({ error: 'AI returned quiz questions in an unexpected format.' });

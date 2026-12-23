@@ -1,12 +1,9 @@
 import { Router } from 'express';
-import { PromptTemplate } from '@langchain/core/prompts';
-import { StringOutputParser } from '@langchain/core/output_parsers';
-import { RunnableSequence } from '@langchain/core/runnables';
 import { pipeline } from '@xenova/transformers';
 import { prisma } from '../db';
 import { type AuthenticatedRequest } from '../lib/auth';
 import { getCollection } from '../lib/chroma';
-import { createGeminiModel, extractJson, truncateContent } from '../lib/llm';
+import { extractJson, invokeLlm, truncateContent } from '../lib/llm';
 
 const router = Router();
 
@@ -127,7 +124,8 @@ router.post('/query', async (req: AuthenticatedRequest, res) => {
     }
 
     const embedder = await getExtractor();
-    const queryOutput = await embedder(truncateContent(query, 4000), { pooling: 'mean', normalize: true });
+    const safeQuery = truncateContent(query, 4000);
+    const queryOutput = await embedder(safeQuery, { pooling: 'mean', normalize: true });
     const queryEmbedding = Array.from(queryOutput.data) as number[];
 
     const collection = await getCollection();
@@ -140,33 +138,26 @@ router.post('/query', async (req: AuthenticatedRequest, res) => {
     const relevantDocs = (results.documents[0] as string[]) || [];
     const context = relevantDocs.join('\n\n');
 
-    const model = createGeminiModel(0.2);
+    const prompt = `
+You are an expert AI teaching assistant built into LexiBuddy, a professional study platform.
+Your primary goal is to provide highly precise and accurate answers strictly based on the provided Context.
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI teaching assistant built into LexiBuddy, a professional study platform.
-      Your primary goal is to provide highly precise and accurate answers strictly based on the provided Context.
-      
-      Formatting Rules:
-      1. Always use proper Markdown formatting. Use bold text for key terms.
-      2. If explaining steps, use numbered lists or bullet points for clear alignment and readability. Break down complex paragraphs.
-      3. CRITICAL: For any mathematical notation, formulas, or variables, YOU MUST use LaTeX formatting. 
-         Use $...$ for inline math and $$...$$ for block math.
-      4. If the user is just saying hello, greeting you (like "hi", "hello"), or asking a casual question, reply politely.
-      5. If they ask a factual question and the answer is NOT in the Context, you can say "I couldn't find the exact answer in the document, but here is what I know..." and provide a helpful answer based on your general knowledge.
+Formatting Rules:
+1. Always use proper Markdown formatting. Use bold text for key terms.
+2. If explaining steps, use numbered lists or bullet points for clear alignment and readability. Break down complex paragraphs.
+3. CRITICAL: For any mathematical notation, formulas, or variables, YOU MUST use LaTeX formatting.
+   Use $...$ for inline math and $$...$$ for block math.
+4. If the user is just saying hello, greeting you (like "hi", "hello"), or asking a casual question, reply politely.
+5. If they ask a factual question and the answer is NOT in the Context, you can say "I couldn't find the exact answer in the document, but here is what I know..." and provide a helpful answer based on your general knowledge.
 
-      Context:
-      {context}
+Context:
+${context}
 
-      Question: {query}
-      Answer:
-    `);
+Question: ${safeQuery}
+Answer:
+    `.trim();
 
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const answer = await chain.invoke({
-      context,
-      query: truncateContent(query, 4000),
-    });
-
+    const answer = await invokeLlm(prompt, { temperature: 0.2 });
     res.status(200).json({ answer, contextChunks: relevantDocs.length });
   } catch (error) {
     console.error('Query error:', error);
@@ -184,27 +175,23 @@ router.post('/summarize', async (req, res) => {
       return;
     }
 
-    const model = createGeminiModel(0.3);
+    const prompt = `
+You are an expert AI built into LexiBuddy, tasked with creating a highly effective, structured summary of the provided text.
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI built into LexiBuddy, tasked with creating a highly effective, structured summary of the provided text.
-      
-      Formatting Rules:
-      1. Always use proper Markdown formatting. Use bold text for key terms.
-      2. Start with a brief, high-level overview paragraph.
-      3. Follow with bullet points outlining the key concepts, main arguments, or crucial facts.
-      4. ONLY use LaTeX formatting ($...$ and $$...$$) for true mathematical formulas or equations. Do NOT use LaTeX for text-based flowcharts, hierarchy diagrams, or plain text arrows.
-      5. Keep it concise, professional, and easy to read.
+Formatting Rules:
+1. Always use proper Markdown formatting. Use bold text for key terms.
+2. Start with a brief, high-level overview paragraph.
+3. Follow with bullet points outlining the key concepts, main arguments, or crucial facts.
+4. ONLY use LaTeX formatting ($...$ and $$...$$) for true mathematical formulas or equations. Do NOT use LaTeX for text-based flowcharts, hierarchy diagrams, or plain text arrows.
+5. Keep it concise, professional, and easy to read.
 
-      Text to summarize:
-      {content}
+Text to summarize:
+${truncateContent(content)}
 
-      Summary:
-    `);
+Summary:
+    `.trim();
 
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const summary = await chain.invoke({ content: truncateContent(content) });
-
+    const summary = await invokeLlm(prompt, { temperature: 0.3 });
     res.status(200).json({ summary });
   } catch (error) {
     console.error('Summarize error:', error);
@@ -222,26 +209,23 @@ router.post('/flashcards', async (req, res) => {
       return;
     }
 
-    const model = createGeminiModel(0.3);
+    const prompt = `
+You are an expert AI built into LexiBuddy, tasked with creating study flashcards from the provided text.
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI built into LexiBuddy, tasked with creating study flashcards from the provided text.
-      
-      Extract exactly 10 key concepts or important facts from the text.
-      Format the response strictly as a JSON array of objects, where each object has a "question" (string) and an "answer" (string).
-      Do not include any other text, markdown blocks, or explanations outside the JSON array.
-      
-      Example format:
-      [
-        {{ "question": "What is the mitochondria?", "answer": "The powerhouse of the cell." }}
-      ]
+Extract exactly 10 key concepts or important facts from the text.
+Format the response strictly as a JSON array of objects, where each object has a "question" (string) and an "answer" (string).
+Do not include any other text, markdown blocks, or explanations outside the JSON array.
 
-      Text to analyze:
-      {content}
-    `);
+Example format:
+[
+  { "question": "What is the mitochondria?", "answer": "The powerhouse of the cell." }
+]
 
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const result = await chain.invoke({ content: truncateContent(content) });
+Text to analyze:
+${truncateContent(content)}
+    `.trim();
+
+    const result = await invokeLlm(prompt, { temperature: 0.3, maxTokens: 2500 });
     const parsed = extractJson(result);
 
     if (
@@ -276,22 +260,19 @@ router.post('/revision/generate', async (req, res) => {
       return;
     }
 
-    const model = createGeminiModel(0.5);
+    const prompt = `
+You are an expert AI professor built into LexiBuddy.
+Based on the provided text, generate exactly 3 challenging short-answer questions.
+These questions should test the user's deep understanding of the core concepts, not just trivia.
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI professor built into LexiBuddy.
-      Based on the provided text, generate exactly 3 challenging short-answer questions.
-      These questions should test the user's deep understanding of the core concepts, not just trivia.
-      
-      Return strictly a JSON array of strings (the questions). Do not include markdown blocks or any other text.
-      Example: ["What is the main function of the mitochondria?", "Explain how photosynthesis works."]
+Return strictly a JSON array of strings (the questions). Do not include markdown blocks or any other text.
+Example: ["What is the main function of the mitochondria?", "Explain how photosynthesis works."]
 
-      Text:
-      {content}
-    `);
+Text:
+${truncateContent(content)}
+    `.trim();
 
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const result = await chain.invoke({ content: truncateContent(content) });
+    const result = await invokeLlm(prompt, { temperature: 0.5, maxTokens: 1000 });
     const parsed = extractJson(result);
 
     if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((q) => typeof q === 'string' && q.trim())) {
@@ -334,42 +315,36 @@ router.post('/revision/grade', async (req, res) => {
       return;
     }
 
-    const model = createGeminiModel(0.2);
-
     const formattedQA = validPairs
       .map((qa: { question: string; answer: string }, i: number) =>
         `Q${i + 1}: ${truncateContent(qa.question, 1000)}\nStudent Answer: ${truncateContent(qa.answer, 4000)}`
       )
       .join('\n\n');
 
-    const prompt = PromptTemplate.fromTemplate(`
-      You are an expert AI professor built into LexiBuddy.
-      You are grading a student's mock exam based on the source text.
-      
-      Source Text:
-      {content}
+    const prompt = `
+You are an expert AI professor built into LexiBuddy.
+You are grading a student's mock exam based on the source text.
 
-      Student's Answers:
-      {formattedQA}
+Source Text:
+${truncateContent(content)}
 
-      For each question, evaluate the student's answer for accuracy and completeness based ONLY on the Source Text.
-      Return strictly a JSON array of objects, with each object containing:
-      - "score": A number from 0 to 10 (10 being perfect).
-      - "feedback": A short, encouraging sentence explaining what they got right and what they missed.
+Student's Answers:
+${formattedQA}
 
-      Return exactly the same number of objects as there are questions, in the exact same order. Do not include markdown blocks or any other text outside the JSON array.
-      
-      Example:
-      [
-        {{ "score": 8, "feedback": "Great job! You identified X, but forgot to mention Y." }}
-      ]
-    `);
+For each question, evaluate the student's answer for accuracy and completeness based ONLY on the Source Text.
+Return strictly a JSON array of objects, with each object containing:
+- "score": A number from 0 to 10 (10 being perfect).
+- "feedback": A short, encouraging sentence explaining what they got right and what they missed.
 
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-    const result = await chain.invoke({
-      content: truncateContent(content),
-      formattedQA,
-    });
+Return exactly the same number of objects as there are questions, in the exact same order. Do not include markdown blocks or any other text outside the JSON array.
+
+Example:
+[
+  { "score": 8, "feedback": "Great job! You identified X, but forgot to mention Y." }
+]
+    `.trim();
+
+    const result = await invokeLlm(prompt, { temperature: 0.2, maxTokens: 1500 });
     const parsed = extractJson(result);
 
     if (
@@ -413,25 +388,6 @@ router.post('/companion', async (req: AuthenticatedRequest, res) => {
     });
     const displayName = dbUser?.name || dbUser?.email?.split('@')[0] || 'Scholar';
 
-    const model = createGeminiModel(0.7);
-
-    const prompt = PromptTemplate.fromTemplate(`
-      You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiBuddy.
-      Your goal is to help the user ({userName}) plan their study sessions, track progress, and stay motivated.
-      Keep your answers relatively concise, conversational, and encouraging.
-
-      Here is some context about the user's current study materials and progress:
-      {userContext}
-
-      Chat History:
-      {history}
-
-      User: {message}
-      Lexi:
-    `);
-
-    const chain = RunnableSequence.from([prompt, model, new StringOutputParser()]);
-
     let formattedHistory = '';
     if (Array.isArray(history)) {
       formattedHistory = history
@@ -454,13 +410,22 @@ router.post('/companion', async (req: AuthenticatedRequest, res) => {
         ? truncateContent(userContext, 8000)
         : 'No study materials available yet.';
 
-    const answer = await chain.invoke({
-      userName: displayName,
-      message: truncateContent(message, 4000),
-      history: formattedHistory,
-      userContext: safeContext,
-    });
+    const prompt = `
+You are Lexi, a friendly, encouraging, and highly intelligent study companion built into LexiBuddy.
+Your goal is to help the user (${displayName}) plan their study sessions, track progress, and stay motivated.
+Keep your answers relatively concise, conversational, and encouraging.
 
+Here is some context about the user's current study materials and progress:
+${safeContext}
+
+Chat History:
+${formattedHistory}
+
+User: ${truncateContent(message, 4000)}
+Lexi:
+    `.trim();
+
+    const answer = await invokeLlm(prompt, { temperature: 0.7 });
     res.status(200).json({ answer });
   } catch (error) {
     console.error('Companion chat error:', error);

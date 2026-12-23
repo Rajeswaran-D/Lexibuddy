@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, Library, MessageCircle, Layers, Lock, Sparkles, Zap, BrainCircuit, GraduationCap, LogOut, X } from 'lucide-react';
 import { cn } from '../lib/utils';
-import CompanionWidget from '../components/CompanionWidget';
 import { useAuthStore } from '../store/useAuthStore';
 import { useNotesStore } from '../store/useNotesStore';
 
@@ -125,7 +124,6 @@ export default function Dashboard() {
           ))}
         </div>
       </div>
-      <CompanionWidget />
     </div>
   );
 }

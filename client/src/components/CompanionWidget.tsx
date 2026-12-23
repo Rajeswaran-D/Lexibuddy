@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { X, Send, Bot, Sparkles, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import ReactMarkdown from 'react-markdown';
@@ -7,6 +8,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useNotesStore } from '../store/useNotesStore';
 import { useLexiModeStore } from '../store/useLexiModeStore';
+import { useAuthStore } from '../store/useAuthStore';
 import { apiFetch, readJsonSafe } from '../lib/api';
 
 interface ChatMessage {
@@ -15,22 +17,32 @@ interface ChatMessage {
   content: string;
 }
 
+const INITIAL_MESSAGE: ChatMessage = {
+  id: 'init',
+  role: 'assistant',
+  content: "Hi! I'm Lexi, your study companion. How's your progress today? Ready to plan your next session?",
+};
+
 export default function CompanionWidget() {
+  const { pathname } = useLocation();
+  const { user } = useAuthStore();
   const { notes } = useNotesStore();
   const { theme } = useLexiModeStore();
-  
+
+  const isLexiMode = pathname.startsWith('/leximode/');
+
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'init',
-      role: 'assistant',
-      content: "Hi! I'm Lexi, your study companion. How's your progress today? Ready to plan your next session?",
-    }
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Reset conversation when switching signed-in user
+  useEffect(() => {
+    setMessages([INITIAL_MESSAGE]);
+    setIsOpen(false);
+  }, [user?.id]);
   
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -105,19 +117,23 @@ export default function CompanionWidget() {
       {/* Floating Action Button */}
       <button
         onClick={() => setIsOpen(true)}
+        aria-label="Open Lexi AI Study Companion"
         className={cn(
-          "fixed bottom-4 right-4 md:bottom-6 md:right-6 p-4 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-purple-500/30 hover:shadow-xl hover:scale-110 transition-all duration-300 z-50 group flex items-center justify-center",
+          "fixed bottom-4 md:bottom-6 px-4 py-3.5 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-purple-500/30 hover:shadow-xl hover:scale-105 transition-all duration-300 z-40 group flex items-center gap-2 font-semibold text-sm",
+          isLexiMode ? "left-4 md:left-6" : "right-4 md:right-6",
           isOpen ? "scale-0 opacity-0 pointer-events-none" : "scale-100 opacity-100"
         )}
       >
-        <Sparkles className="w-7 h-7 absolute opacity-0 group-hover:opacity-100 group-hover:animate-ping text-yellow-300" />
-        <Bot className="w-7 h-7 relative z-10" />
+        <Sparkles className="w-5 h-5 absolute left-4 opacity-0 group-hover:opacity-100 group-hover:animate-ping text-yellow-300" />
+        <Bot className="w-6 h-6 relative z-10" />
+        <span className="hidden sm:inline relative z-10">Ask Lexi</span>
       </button>
 
       {/* Chat Window */}
       <div 
         className={cn(
-          "fixed bottom-4 right-4 md:bottom-6 md:right-6 w-[calc(100vw-2rem)] md:w-[380px] h-[550px] max-h-[85vh] bg-white rounded-3xl shadow-2xl shadow-indigo-900/20 flex flex-col overflow-hidden transition-all duration-300 transform origin-bottom-right z-50 border border-indigo-100",
+          "fixed bottom-4 md:bottom-6 w-[calc(100vw-2rem)] md:w-[380px] h-[550px] max-h-[85vh] bg-white rounded-3xl shadow-2xl shadow-indigo-900/20 flex flex-col overflow-hidden transition-all duration-300 transform z-50 border border-indigo-100",
+          isLexiMode ? "left-4 md:left-6 origin-bottom-left" : "right-4 md:right-6 origin-bottom-right",
           isOpen ? "scale-100 opacity-100" : "scale-90 opacity-0 pointer-events-none"
         )}
       >

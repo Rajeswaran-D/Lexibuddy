@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 
 import { prisma } from './db';
@@ -39,6 +39,19 @@ app.get('/health', async (_req, res) => {
     message: 'LexiBuddy AI Server running',
     database,
   });
+});
+
+// Return clean JSON for body-parser errors (413 payload too large, 400 invalid JSON)
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Request payload too large.' });
+    return;
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    res.status(400).json({ error: 'Invalid JSON request body.' });
+    return;
+  }
+  next(err);
 });
 
 app.listen(PORT, () => {

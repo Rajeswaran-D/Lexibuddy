@@ -1,0 +1,16 @@
+{
+  "name": "lexibuddy",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Single-command launcher for the LexiBuddy client, API server, and ChromaDB.",
+  "scripts": {
+    "dev": "node scripts/dev.cjs",
+    "start": "node scripts/dev.cjs",
+    "dev:app": "node scripts/dev.cjs --no-chroma",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "dev:chroma": "npm --prefix server run chroma",
+    "check:server": "npm --prefix server exec tsc --noEmit",
+    "build:client": "npm --prefix client exec vite build"
+  }
+}

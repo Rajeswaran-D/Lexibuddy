@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
+import CompanionWidget from './components/CompanionWidget';
 import Splash from './pages/Splash';
 import Welcome from './pages/Welcome';
 import Auth from './pages/Auth';
@@ -49,6 +50,14 @@ function RequireAuth({ children }: { children: React.ReactElement }) {
   return children;
 }
 
+function GlobalCompanion() {
+  const token = useAuthStore((s) => s.token);
+  const { pathname } = useLocation();
+  const isPublicRoute = pathname === '/' || pathname === '/welcome' || pathname === '/auth';
+  if (!token || isPublicRoute) return null;
+  return <CompanionWidget />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -68,6 +77,7 @@ function App() {
         <Route path="/quiz/:id" element={<RequireAuth><QuizMode /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <GlobalCompanion />
     </BrowserRouter>
   );
 }
