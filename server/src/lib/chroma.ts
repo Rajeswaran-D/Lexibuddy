@@ -1,12 +1,25 @@
 import { ChromaClient } from 'chromadb';
 
-const chromaUrl = new URL(process.env.CHROMA_URL || 'http://localhost:8000');
+function parseChromaUrl(rawUrl: string): { ssl: boolean; host: string; port: number } {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid CHROMA_URL "${rawUrl}". Expected an HTTP/HTTPS URL such as http://localhost:8000.`);
+  }
 
-export const chroma = new ChromaClient({
-  ssl: chromaUrl.protocol === 'https:',
-  host: chromaUrl.hostname,
-  port: Number(chromaUrl.port || (chromaUrl.protocol === 'https:' ? 443 : 80)),
-});
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid CHROMA_URL protocol "${parsed.protocol}". Expected http: or https:.`);
+  }
+
+  return {
+    ssl: parsed.protocol === 'https:',
+    host: parsed.hostname,
+    port: Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80)),
+  };
+}
+
+export const chroma = new ChromaClient(parseChromaUrl(process.env.CHROMA_URL || 'http://localhost:8000'));
 
 export const COLLECTION_NAME = 'lexilens_documents';
 

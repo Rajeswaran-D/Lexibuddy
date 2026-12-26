@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, BookOpenCheck, Calendar, Loader2, Send, CheckCircle } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
@@ -8,7 +8,7 @@ import { cn } from '../lib/utils';
 
 export default function Revision() {
   const navigate = useNavigate();
-  const { notes, loadNotes, isInitialized } = useNotesStore();
+  const { notes, loadNotes, isInitialized, isLoading } = useNotesStore();
   const [searchQuery, setSearchQuery] = useState('');
   
   const [selectedNote, setSelectedNote] = useState<string | null>(null);
@@ -52,7 +52,10 @@ export default function Revision() {
 
       const data = await readJsonSafe(response);
       if (!response.ok) throw new Error(data.error || 'Failed to generate questions');
-      
+      if (!Array.isArray(data.questions) || data.questions.length === 0) {
+        throw new Error('AI returned revision questions in an unexpected format.');
+      }
+
       setQuestions(data.questions);
     } catch (err: any) {
       setError(err.message);
@@ -85,7 +88,10 @@ export default function Revision() {
 
       const data = await readJsonSafe(response);
       if (!response.ok) throw new Error(data.error || 'Failed to grade answers');
-      
+      if (!Array.isArray(data.grades)) {
+        throw new Error('AI returned grades in an unexpected format.');
+      }
+
       setGrades(data.grades);
     } catch (err: any) {
       setError(err.message);
@@ -233,7 +239,12 @@ export default function Revision() {
               </div>
             )}
 
-            {notes.length === 0 ? (
+            {(!isInitialized || isLoading) && notes.length === 0 ? (
+              <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center flex flex-col items-center">
+                <Loader2 className="w-12 h-12 text-cyan-500 animate-spin mb-4" />
+                <p className="text-muted-foreground font-semibold">Loading your notes...</p>
+              </div>
+            ) : notes.length === 0 ? (
               <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
                 <BookOpenCheck className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
                 <h3 className="text-2xl font-bold text-foreground mb-4">No notes available</h3>
@@ -243,6 +254,16 @@ export default function Revision() {
                   className="bg-cyan-500 hover:bg-cyan-600 text-white font-semibold py-3 px-8 rounded-2xl shadow-md"
                 >
                   Upload Notes
+                </button>
+              </div>
+            ) : filteredNotes.length === 0 ? (
+              <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-12 text-center">
+                <p className="text-muted-foreground mb-4 font-semibold">No notes match "{searchQuery}".</p>
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="px-5 py-2.5 bg-cyan-50 text-cyan-600 font-semibold rounded-xl hover:bg-cyan-100 transition-colors"
+                >
+                  Clear Search
                 </button>
               </div>
             ) : (

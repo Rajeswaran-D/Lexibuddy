@@ -26,7 +26,11 @@ export const useChatStore = create<ChatState>((set) => ({
   isLoading: false,
   setIsOpen: (isOpen) => set({ isOpen }),
   setActiveNote: (activeNoteId) =>
-    set((state) => (state.activeNoteId === activeNoteId ? state : { activeNoteId, messages: [] })),
+    set((state) =>
+      state.activeNoteId === activeNoteId
+        ? state
+        : { activeNoteId, messages: [], isLoading: false }
+    ),
   setMessages: (messages) => set({ messages }),
   addMessage: (msg) => set((state) => ({ messages: [...state.messages, msg] })),
   setLoading: (isLoading) => set({ isLoading }),

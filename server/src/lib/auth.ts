@@ -1,6 +1,8 @@
 import crypto from 'crypto';
+import { promisify } from 'util';
 import type { Request, Response, NextFunction } from 'express';
 
+const scryptAsync = promisify(crypto.scrypt);
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export interface AuthUser {
@@ -40,20 +42,20 @@ function base64UrlDecode(input: string): string {
   return Buffer.from(padded, 'base64').toString('utf8');
 }
 
-export function hashPassword(password: string): string {
+export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${salt}:${derived.toString('hex')}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
 
   const expected = Buffer.from(keyHex, 'hex');
-  const actual = crypto.scryptSync(password, salt, expected.length);
+  const actual = (await scryptAsync(password, salt, expected.length)) as Buffer;
   if (expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(expected, actual);
 }

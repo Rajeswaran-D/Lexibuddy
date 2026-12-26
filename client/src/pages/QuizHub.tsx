@@ -1,12 +1,12 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, BrainCircuit, PlayCircle, FileText, Calendar } from 'lucide-react';
+import { ArrowLeft, BrainCircuit, PlayCircle, FileText, Calendar, Loader2 } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
 import { format } from 'date-fns';
 
 export default function QuizHub() {
   const navigate = useNavigate();
-  const { notes, loadNotes, isInitialized } = useNotesStore();
+  const { notes, loadNotes, isInitialized, isLoading } = useNotesStore();
 
   useEffect(() => {
     if (!isInitialized) loadNotes();
@@ -41,7 +41,12 @@ export default function QuizHub() {
           </p>
         </div>
 
-        {notes.length === 0 ? (
+        {(!isInitialized || isLoading) && notes.length === 0 ? (
+          <div className="bg-white border-2 border-purple-200 rounded-3xl p-8 md:p-16 text-center shadow-lg flex flex-col items-center">
+            <Loader2 className="w-12 h-12 text-purple-600 animate-spin mb-4" />
+            <p className="text-purple-700 font-semibold">Loading your notes...</p>
+          </div>
+        ) : notes.length === 0 ? (
           <div className="bg-white border-2 border-purple-200 rounded-3xl p-8 md:p-16 text-center shadow-lg">
             <FileText className="w-16 h-16 text-purple-200 mx-auto mb-6" />
             <h3 className="text-2xl font-bold text-purple-900 mb-4">No notes found!</h3>

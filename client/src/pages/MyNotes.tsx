@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Search, Trash2, FileText, Calendar } from 'lucide-react';
+import { ArrowLeft, Search, Trash2, FileText, Calendar, Loader2 } from 'lucide-react';
 import { useNotesStore } from '../store/useNotesStore';
 import { format } from 'date-fns';
 
 export default function MyNotes() {
   const navigate = useNavigate();
-  const { notes, loadNotes, isInitialized, deleteNote } = useNotesStore();
+  const { notes, loadNotes, isInitialized, isLoading, deleteNote } = useNotesStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -75,7 +75,12 @@ export default function MyNotes() {
           </div>
         )}
 
-        {notes.length === 0 ? (
+        {(!isInitialized || isLoading) && notes.length === 0 ? (
+          <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center flex flex-col items-center">
+            <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
+            <p className="text-muted-foreground font-semibold">Loading your notes...</p>
+          </div>
+        ) : notes.length === 0 ? (
           <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-16 text-center">
             <FileText className="w-16 h-16 text-muted-foreground/30 mx-auto mb-6" />
             <h3 className="text-2xl font-bold text-foreground mb-4">No notes yet</h3>
@@ -85,6 +90,16 @@ export default function MyNotes() {
               className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 px-8 rounded-2xl shadow-md inline-flex items-center"
             >
               Upload Notes
+            </button>
+          </div>
+        ) : filteredNotes.length === 0 ? (
+          <div className="bg-white/60 backdrop-blur-2xl border border-white/50 rounded-3xl p-8 md:p-12 text-center">
+            <p className="text-muted-foreground mb-4 font-semibold">No notes match "{searchQuery}".</p>
+            <button
+              onClick={() => setSearchQuery('')}
+              className="px-5 py-2.5 bg-primary/10 text-primary font-semibold rounded-xl hover:bg-primary/20 transition-colors"
+            >
+              Clear Search
             </button>
           </div>
         ) : (

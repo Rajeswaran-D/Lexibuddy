@@ -7,8 +7,15 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from '../lib/auth';
+import { createRateLimiter } from '../lib/rateLimit';
 
 const router = Router();
+
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'Too many authentication attempts. Please try again in a few minutes.',
+});
 
 function serializeUser(user: { id: string; email: string; name: string | null; createdAt: Date }) {
   return {
@@ -19,7 +26,7 @@ function serializeUser(user: { id: string; email: string; name: string | null; c
   };
 }
 
-router.post('/register', async (req, res) => {
+router.post('/register', authLimiter, async (req, res) => {
   try {
     const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -49,7 +56,7 @@ router.post('/register', async (req, res) => {
     const user = await prisma.user.create({
       data: {
         email: rawEmail,
-        password: hashPassword(password),
+        password: await hashPassword(password),
         name: name || rawEmail.split('@')[0],
       },
       select: { id: true, email: true, name: true, createdAt: true },
@@ -63,7 +70,7 @@ router.post('/register', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   try {
     const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -79,7 +86,7 @@ router.post('/login', async (req, res) => {
     }
 
     const user = await prisma.user.findUnique({ where: { email: rawEmail } });
-    if (!user || !verifyPassword(password, user.password)) {
+    if (!user || !(await verifyPassword(password, user.password))) {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }

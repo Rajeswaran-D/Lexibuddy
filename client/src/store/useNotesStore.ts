@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import localforage from 'localforage';
-import { apiFetch } from '../lib/api';
+import { apiFetch, readJsonSafe } from '../lib/api';
 
 export interface Note {
   id: string;
@@ -45,7 +45,7 @@ export const useNotesStore = create<NotesState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiFetch('/api/notes');
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load notes.');
       }
@@ -63,7 +63,7 @@ export const useNotesStore = create<NotesState>((set) => ({
       method: 'POST',
       body: JSON.stringify({ title, content }),
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (!res.ok) {
       throw new Error(data.error || 'Failed to save note.');
     }
@@ -81,7 +81,7 @@ export const useNotesStore = create<NotesState>((set) => ({
       method: 'DELETE',
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = await readJsonSafe(res).catch(() => ({}));
       throw new Error(data.error || 'Failed to delete note.');
     }
     set((state) => ({
@@ -94,7 +94,7 @@ export const useNotesStore = create<NotesState>((set) => ({
       method: 'PATCH',
       body: JSON.stringify({ title: newTitle }),
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (!res.ok) {
       throw new Error(data.error || 'Failed to rename note.');
     }
@@ -108,7 +108,7 @@ export const useNotesStore = create<NotesState>((set) => ({
       method: 'PATCH',
       body: JSON.stringify({ summary }),
     });
-    const data = await res.json();
+    const data = await readJsonSafe(res);
     if (!res.ok) {
       throw new Error(data.error || 'Failed to save summary.');
     }
@@ -142,7 +142,7 @@ export const useNotesStore = create<NotesState>((set) => ({
         return 0;
       }
 
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       const importedIds: string[] = Array.isArray(data.importedIds) ? data.importedIds : [];
 
       // Only remove legacy records that were confirmed imported/already present in MySQL

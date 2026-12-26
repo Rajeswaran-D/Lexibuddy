@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Settings, Type, Layout, Palette, X, Eye, MousePointer2 } from 'lucide-react';
 import { useLexiModeStore, type ThemeMode } from '../../store/useLexiModeStore';
 import { cn } from '../../lib/utils';

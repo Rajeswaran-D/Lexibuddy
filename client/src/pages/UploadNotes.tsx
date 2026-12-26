@@ -104,8 +104,10 @@ export default function UploadNotes() {
                 className="hidden" 
                 accept=".txt,.pdf,image/*"
                 onChange={(e) => {
-                  if (e.target.files && e.target.files.length > 0) {
-                    handleFile(e.target.files[0]);
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) {
+                    handleFile(file);
                   }
                 }}
               />

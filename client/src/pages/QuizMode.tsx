@@ -16,7 +16,7 @@ export default function QuizMode() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { notes, loadNotes, isInitialized } = useNotesStore();
+  const { notes, loadNotes, isInitialized, isLoading } = useNotesStore();
 
   const transientNote = (location.state as { transientNote?: { id: string; title: string; content: string } } | null)?.transientNote;
   const isTransient = Boolean(transientNote);
@@ -103,7 +103,24 @@ export default function QuizMode() {
     }
   };
 
-  if (!note) return <div className="p-10 text-center text-foreground">Loading document...</div>;
+  if (!note) {
+    if (isInitialized && !isLoading) {
+      return (
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center">
+          <XCircle className="w-16 h-16 text-red-500 mb-4" />
+          <h1 className="text-2xl font-bold text-foreground mb-2">Document not found</h1>
+          <p className="text-muted-foreground mb-6">This note may have been deleted or cannot be loaded.</p>
+          <button
+            onClick={() => navigate('/quizhub')}
+            className="px-6 py-3 bg-primary text-primary-foreground font-bold rounded-xl"
+          >
+            Back to Quiz Maker
+          </button>
+        </div>
+      );
+    }
+    return <div className="p-10 text-center text-foreground">Loading document...</div>;
+  }
 
   if (loading) {
     return (

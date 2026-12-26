@@ -9,6 +9,7 @@ import 'katex/dist/katex.min.css';
 import { useNotesStore } from '../store/useNotesStore';
 import { useLexiModeStore } from '../store/useLexiModeStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useChatStore } from '../store/useChatStore';
 import { apiFetch, readJsonSafe } from '../lib/api';
 
 interface ChatMessage {
@@ -28,6 +29,8 @@ export default function CompanionWidget() {
   const { user } = useAuthStore();
   const { notes } = useNotesStore();
   const { theme } = useLexiModeStore();
+  const isSidebarOpen = useChatStore((s) => s.isOpen);
+  const setSidebarOpen = useChatStore((s) => s.setIsOpen);
 
   const isLexiMode = pathname.startsWith('/leximode/');
 
@@ -37,6 +40,13 @@ export default function CompanionWidget() {
   const [isLoading, setIsLoading] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Prevent horizontal drawer overlap with Ask AI sidebar in LexiMode
+  useEffect(() => {
+    if (isSidebarOpen && isOpen) {
+      setIsOpen(false);
+    }
+  }, [isSidebarOpen, isOpen]);
 
   // Reset conversation when switching signed-in user
   useEffect(() => {
@@ -116,7 +126,10 @@ export default function CompanionWidget() {
     <>
       {/* Floating Action Button */}
       <button
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          if (isLexiMode) setSidebarOpen(false);
+          setIsOpen(true);
+        }}
         aria-label="Open Lexi AI Study Companion"
         className={cn(
           "fixed bottom-4 md:bottom-6 px-4 py-3.5 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-purple-500/30 hover:shadow-xl hover:scale-105 transition-all duration-300 z-40 group flex items-center gap-2 font-semibold text-sm",

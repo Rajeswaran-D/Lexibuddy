@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { apiFetch, configureApiAuth } from '../lib/api';
+import { apiFetch, readJsonSafe, configureApiAuth } from '../lib/api';
 import { useNotesStore } from './useNotesStore';
 import { useChatStore } from './useChatStore';
 
@@ -33,7 +33,7 @@ export const useAuthStore = create<AuthState>()(
           method: 'POST',
           body: JSON.stringify({ email, password }),
         });
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!res.ok) {
           throw new Error(data.error || 'Failed to sign in.');
         }
@@ -50,7 +50,7 @@ export const useAuthStore = create<AuthState>()(
           method: 'POST',
           body: JSON.stringify({ name, email, password }),
         });
-        const data = await res.json();
+        const data = await readJsonSafe(res);
         if (!res.ok) {
           throw new Error(data.error || 'Failed to create account.');
         }
@@ -79,7 +79,7 @@ export const useAuthStore = create<AuthState>()(
             get().logout();
             return false;
           }
-          const data = await res.json();
+          const data = await readJsonSafe(res);
           set({ user: data.user });
           await useNotesStore.getState().migrateLegacyNotes();
           return true;

@@ -24,7 +24,7 @@ export default function LexiMode() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { notes, loadNotes, isInitialized } = useNotesStore();
+  const { notes, loadNotes, isInitialized, isLoading } = useNotesStore();
   const settings = useLexiModeStore();
   const { setIsOpen: setChatOpen } = useChatStore();
 
@@ -92,6 +92,7 @@ export default function LexiMode() {
 
   const paragraphsRef = useRef<string[]>(paragraphs);
   const ttsRateRef = useRef<number>(settings.ttsRate);
+  const prevTtsRateRef = useRef<number>(settings.ttsRate);
   useEffect(() => {
     paragraphsRef.current = paragraphs;
   }, [paragraphs]);
@@ -170,6 +171,16 @@ export default function LexiMode() {
     window.speechSynthesis.speak(utterance);
   }, []);
 
+  // Restart active utterance cleanly when ttsRate changes mid-speech
+  useEffect(() => {
+    if (prevTtsRateRef.current !== settings.ttsRate) {
+      prevTtsRateRef.current = settings.ttsRate;
+      if (settings.readAloudEnabled) {
+        playFrom(resumePositionRef.current.p, resumePositionRef.current.charIndex);
+      }
+    }
+  }, [settings.ttsRate, settings.readAloudEnabled, playFrom]);
+
   const handleToggleReadAloud = () => {
     if (settings.readAloudEnabled) {
       // Pause/stop while preserving resumePositionRef and highlighted word
@@ -191,6 +202,20 @@ export default function LexiMode() {
   };
 
   if (!note) {
+    if (isInitialized && !isLoading) {
+      return (
+        <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-6 text-center">
+          <h1 className="text-2xl font-bold mb-2">Note not found</h1>
+          <p className="text-muted-foreground mb-6">This note may have been deleted or belongs to another account.</p>
+          <button
+            onClick={() => navigate('/notes')}
+            className="px-6 py-3 bg-primary text-primary-foreground font-semibold rounded-xl"
+          >
+            Back to My Notes
+          </button>
+        </div>
+      );
+    }
     return <div className="p-10 text-center text-foreground">Loading note...</div>;
   }
 
@@ -229,7 +254,7 @@ export default function LexiMode() {
             onClick={() =>
               navigate(`/quiz/${id}`, isTransient ? { state: { transientNote: note } } : undefined)
             }
-            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-300 transition-all duration-300 shadow-sm hover:shadow-md border border-purple-400/40"
+            className="flex items-center px-3 md:px-5 py-2 md:py-2.5 rounded-full font-bold bg-primary/15 hover:bg-primary/25 text-primary transition-all duration-300 shadow-sm hover:shadow-md border border-primary/30"
             title="Take Quiz"
           >
             <BrainCircuit className="w-5 h-5 md:mr-2" /> <span className="hidden md:inline">Take Quiz</span>
@@ -307,7 +332,7 @@ export default function LexiMode() {
           if (isH2) {
             playfulStyles = 'text-3xl md:text-4xl font-extrabold text-primary border-b-4 border-primary/40 pb-2 mt-8 mb-4';
           } else if (isH3) {
-            playfulStyles = 'text-2xl md:text-3xl font-bold text-teal-600 border-l-4 border-teal-400 pl-4 py-1 mt-6 mb-3';
+            playfulStyles = 'text-2xl md:text-3xl font-bold text-primary border-l-4 border-primary/60 pl-4 py-1 mt-6 mb-3';
           } else if (isBullet) {
             playfulStyles = "flex items-start ml-4 md:ml-8 my-2 relative before:content-['•'] before:text-primary before:font-bold before:absolute before:-left-4 before:top-0";
           }

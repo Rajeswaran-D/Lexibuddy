@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, Library, MessageCircle, Layers, Lock, Sparkles, Zap, BrainCircuit, GraduationCap, LogOut, X } from 'lucide-react';
 import { cn } from '../lib/utils';

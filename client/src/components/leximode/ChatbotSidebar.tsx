@@ -22,24 +22,27 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
   const [input, setInput] = useState('');
   const [isEmbedding, setIsEmbedding] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatGenerationRef = useRef(0);
 
   const isTransient = Boolean(location.state?.transientNote);
   const currentNote = location.state?.transientNote || notes.find(n => n.id === documentId);
 
   // Switch active note chat context and load persisted history from MySQL
   useEffect(() => {
+    chatGenerationRef.current += 1;
     setActiveNote(documentId);
     if (!isOpen || !documentId || isTransient) return;
 
+    const gen = chatGenerationRef.current;
     let cancelled = false;
     const loadHistory = async () => {
       try {
         const res = await apiFetch(`/api/notes/${encodeURIComponent(documentId)}/chat`);
         if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data.messages)) {
+        const data = await readJsonSafe(res);
+        if (!cancelled && chatGenerationRef.current === gen && Array.isArray(data.messages)) {
           setMessages(data.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content })));
         }
       } catch (error) {
@@ -59,29 +62,38 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
 
   // Embed document when opened if not embedded yet (skip transient views)
   useEffect(() => {
-    if (isOpen && currentNote && !isTransient) {
-      const embedNote = async () => {
-        try {
-          setIsEmbedding(true);
-          await apiFetch('/api/rag/embed', {
-            method: 'POST',
-            body: JSON.stringify({ documentId, content: currentNote.content })
-          });
-        } catch (error) {
-          console.error('Embedding failed', error);
-        } finally {
+    if (!isOpen || !currentNote || isTransient) {
+      setIsEmbedding(false);
+      return;
+    }
+
+    let cancelled = false;
+    const embedNote = async () => {
+      try {
+        setIsEmbedding(true);
+        await apiFetch('/api/rag/embed', {
+          method: 'POST',
+          body: JSON.stringify({ documentId, content: currentNote.content })
+        });
+      } catch (error) {
+        console.error('Embedding failed', error);
+      } finally {
+        if (!cancelled) {
           setIsEmbedding(false);
         }
-      };
-      // We don't block the UI strictly, just show a minor indicator if needed
-      embedNote();
-    }
-  }, [isOpen, documentId, currentNote]);
+      }
+    };
+    embedNote();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, documentId, currentNote, isTransient]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
 
+    const gen = chatGenerationRef.current;
     const userMessage = input.trim();
     setInput('');
     addMessage({ id: uuidv4(), role: 'user', content: userMessage });
@@ -93,7 +105,9 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
         body: JSON.stringify({ role: 'user', content: userMessage })
       })
         .then((res) => { if (!res.ok) throw new Error('save failed'); })
-        .catch(() => setSyncError('Could not save chat history to MySQL.'));
+        .catch(() => {
+          if (chatGenerationRef.current === gen) setSyncError('Could not save chat history to MySQL.');
+        });
     }
 
     try {
@@ -103,7 +117,8 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
       });
 
       const data = await readJsonSafe(response);
-      
+      if (chatGenerationRef.current !== gen) return;
+
       if (response.ok) {
         addMessage({ id: uuidv4(), role: 'assistant', content: data.answer });
         if (!isTransient && documentId) {
@@ -112,19 +127,27 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
             body: JSON.stringify({ role: 'assistant', content: data.answer })
           })
             .then((res) => { if (!res.ok) throw new Error('save failed'); })
-            .catch(() => setSyncError('Could not save chat history to MySQL.'));
+            .catch(() => {
+              if (chatGenerationRef.current === gen) setSyncError('Could not save chat history to MySQL.');
+            });
         }
       } else {
         addMessage({ id: uuidv4(), role: 'assistant', content: data.error || "Sorry, I ran into an error processing that." });
       }
     } catch {
-      addMessage({ id: uuidv4(), role: 'assistant', content: "Network error connecting to AI engine." });
+      if (chatGenerationRef.current === gen) {
+        addMessage({ id: uuidv4(), role: 'assistant', content: "Network error connecting to AI engine." });
+      }
     } finally {
-      setLoading(false);
+      if (chatGenerationRef.current === gen) {
+        setLoading(false);
+      }
     }
   };
 
   const handleClearChat = async () => {
+    chatGenerationRef.current += 1;
+    setLoading(false);
     setMessages([]);
     setSyncError(null);
     if (!isTransient && documentId) {
@@ -203,11 +226,11 @@ export default function ChatbotSidebar({ documentId }: ChatbotSidebarProps) {
                     remarkPlugins={[remarkMath]}
                     rehypePlugins={[rehypeKatex]}
                     components={{
-                      p: ({node, ...props}) => <p className="mb-2 last:mb-0" {...props} />,
-                      ul: ({node, ...props}) => <ul className="list-disc pl-4 mb-2 space-y-1" {...props} />,
-                      ol: ({node, ...props}) => <ol className="list-decimal pl-4 mb-2 space-y-1" {...props} />,
-                      li: ({node, ...props}) => <li className="pl-1" {...props} />,
-                      strong: ({node, ...props}) => <strong className="font-semibold" {...props} />
+                      p: (props) => <p className="mb-2 last:mb-0" {...props} />,
+                      ul: (props) => <ul className="list-disc pl-4 mb-2 space-y-1" {...props} />,
+                      ol: (props) => <ol className="list-decimal pl-4 mb-2 space-y-1" {...props} />,
+                      li: (props) => <li className="pl-1" {...props} />,
+                      strong: (props) => <strong className="font-semibold" {...props} />
                     }}
                   >
                     {msg.content}

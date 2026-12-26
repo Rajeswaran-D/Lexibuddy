@@ -8,9 +8,13 @@ const router = Router();
 
 router.use(requireAuth);
 
+const MAX_IMPORT_NOTES = 100;
+const MAX_SUMMARY_CHARS = 200000;
+const MAX_FLASHCARDS = 100;
+
 function makePreview(content: string): string {
-  const collapsed = content.substring(0, 180).replace(/\s+/g, ' ').trim();
-  return collapsed.length > 150 ? collapsed.substring(0, 150) + '...' : collapsed + (content.length > 0 ? '...' : '');
+  const snippet = content.slice(0, 400).replace(/\s+/g, ' ').trim();
+  return snippet.length > 150 ? snippet.slice(0, 150).trimEnd() + '...' : snippet;
 }
 
 function serializeNote(note: {
@@ -47,7 +51,7 @@ router.get('/', async (req: AuthenticatedRequest, res) => {
   }
 });
 
-// Import legacy notes from browser IndexedDB (idempotent, preserves IDs when free)
+// Import legacy notes from browser IndexedDB (idempotent, bounded batch, preserves IDs when free)
 router.post('/import', async (req: AuthenticatedRequest, res) => {
   try {
     const incoming = req.body?.notes;
@@ -56,9 +60,18 @@ router.post('/import', async (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    let imported = 0;
+    if (incoming.length > MAX_IMPORT_NOTES) {
+      res.status(400).json({ error: `Cannot import more than ${MAX_IMPORT_NOTES} notes per request.` });
+      return;
+    }
+
+    const candidates: Array<{
+      requestedId: string;
+      title: string;
+      content: string;
+      createdAt: Date;
+    }> = [];
     let skipped = 0;
-    const importedIds: string[] = [];
 
     for (const item of incoming) {
       const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 255) : '';
@@ -72,33 +85,61 @@ router.post('/import', async (req: AuthenticatedRequest, res) => {
         typeof item?.id === 'string' && item.id.trim().length > 0 && item.id.length <= 191
           ? item.id.trim()
           : crypto.randomUUID();
-
-      const existing = await prisma.note.findUnique({ where: { id: requestedId } });
-      if (existing && existing.userId === req.user!.id) {
-        importedIds.push(requestedId);
-        skipped++;
-        continue;
-      }
-
-      const finalId = existing ? crypto.randomUUID() : requestedId;
       const createdAt =
         typeof item?.createdAt === 'number' && Number.isFinite(item.createdAt)
           ? new Date(item.createdAt)
           : new Date();
 
-      await prisma.note.create({
-        data: {
+      candidates.push({ requestedId, title, content, createdAt });
+    }
+
+    const importedIds: string[] = [];
+    let imported = 0;
+
+    if (candidates.length > 0) {
+      const existingRows = await prisma.note.findMany({
+        where: { id: { in: candidates.map((c) => c.requestedId) } },
+        select: { id: true, userId: true },
+      });
+      const ownerById = new Map(existingRows.map((row) => [row.id, row.userId]));
+      const seenBatchIds = new Set<string>();
+      const toCreate: Array<{
+        id: string;
+        userId: string;
+        title: string;
+        content: string;
+        preview: string;
+        createdAt: Date;
+      }> = [];
+
+      for (const c of candidates) {
+        const existingOwner = ownerById.get(c.requestedId);
+        if (existingOwner === req.user!.id || seenBatchIds.has(c.requestedId)) {
+          importedIds.push(c.requestedId);
+          skipped++;
+          continue;
+        }
+
+        const finalId = existingOwner ? crypto.randomUUID() : c.requestedId;
+        seenBatchIds.add(c.requestedId);
+        toCreate.push({
           id: finalId,
           userId: req.user!.id,
-          title,
-          content,
-          preview: makePreview(content),
-          createdAt,
-        },
-      });
+          title: c.title,
+          content: c.content,
+          preview: makePreview(c.content),
+          createdAt: c.createdAt,
+        });
+        importedIds.push(c.requestedId);
+      }
 
-      importedIds.push(requestedId);
-      imported++;
+      if (toCreate.length > 0) {
+        const created = await prisma.note.createMany({
+          data: toCreate,
+          skipDuplicates: true,
+        });
+        imported = created.count;
+      }
     }
 
     const notes = await prisma.note.findMany({
@@ -185,6 +226,10 @@ router.patch('/:id', async (req: AuthenticatedRequest, res) => {
       data.title = trimmed;
     }
     if (typeof req.body?.summary === 'string' || req.body?.summary === null) {
+      if (typeof req.body.summary === 'string' && req.body.summary.length > MAX_SUMMARY_CHARS) {
+        res.status(400).json({ error: 'Summary exceeds maximum allowed length.' });
+        return;
+      }
       data.summary = req.body.summary;
     }
 
@@ -325,9 +370,28 @@ router.put('/:id/flashcards', async (req: AuthenticatedRequest, res) => {
   try {
     const noteId = String(req.params.id);
     const flashcards = req.body?.flashcards;
-    if (!Array.isArray(flashcards)) {
-      res.status(400).json({ error: 'flashcards must be an array.' });
+    if (!Array.isArray(flashcards) || flashcards.length === 0 || flashcards.length > MAX_FLASHCARDS) {
+      res.status(400).json({ error: `flashcards must be an array of 1 to ${MAX_FLASHCARDS} cards.` });
       return;
+    }
+
+    const sanitizedCards: Array<{ question: string; answer: string }> = [];
+    for (const card of flashcards) {
+      if (
+        !card ||
+        typeof card !== 'object' ||
+        typeof card.question !== 'string' ||
+        typeof card.answer !== 'string' ||
+        !card.question.trim() ||
+        !card.answer.trim()
+      ) {
+        res.status(400).json({ error: 'Each flashcard must include non-empty string question and answer fields.' });
+        return;
+      }
+      sanitizedCards.push({
+        question: card.question.trim().slice(0, 4000),
+        answer: card.answer.trim().slice(0, 4000),
+      });
     }
 
     const note = await prisma.note.findFirst({ where: { id: noteId, userId: req.user!.id } });
@@ -338,8 +402,8 @@ router.put('/:id/flashcards', async (req: AuthenticatedRequest, res) => {
 
     const deck = await prisma.flashcardSet.upsert({
       where: { noteId },
-      update: { cards: flashcards },
-      create: { noteId, userId: req.user!.id, cards: flashcards },
+      update: { cards: sanitizedCards },
+      create: { noteId, userId: req.user!.id, cards: sanitizedCards },
     });
 
     res.status(200).json({ flashcards: deck.cards });

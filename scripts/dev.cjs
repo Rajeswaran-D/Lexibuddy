@@ -141,6 +141,10 @@ function startProcess(tag, color, cmd, args, cwd, { required = true } = {}) {
 
   proc.on('exit', (code, signal) => {
     if (shuttingDown) return;
+    if (signal === 'SIGINT' || signal === 'SIGTERM') {
+      shutdown(0);
+      return;
+    }
     if (required) {
       log('lexibuddy', COLORS.err, `${tag} exited (code=${code ?? 'null'}, signal=${signal ?? 'null'}).`);
       shutdown(code && code !== 0 ? code : 1);

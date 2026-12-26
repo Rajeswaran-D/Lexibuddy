@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLexiModeStore } from '../../store/useLexiModeStore';
 
 export default function ReadingRuler() {
@@ -12,7 +12,6 @@ export default function ReadingRuler() {
 
     let animationFrameId: number;
     let targetY = window.innerHeight / 2;
-    const windowHeight = window.innerHeight;
     const gapHeight = 120; // Height of the readable slot
 
     const handleMouseMove = (e: MouseEvent) => {

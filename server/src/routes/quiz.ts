@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { extractJson, invokeLlm, truncateContent } from '../lib/llm';
+import { extractJson, invokeLlm, LlmUpstreamError, truncateContent } from '../lib/llm';
 
 const router = Router();
 
@@ -73,6 +73,10 @@ ${truncateContent(content)}
     res.status(200).json(parsedQuiz);
   } catch (error) {
     console.error('Quiz generation error:', error);
+    if (error instanceof LlmUpstreamError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
     res.status(500).json({ error: 'Failed to generate quiz.' });
   }
 });

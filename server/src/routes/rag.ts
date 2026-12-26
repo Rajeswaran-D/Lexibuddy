@@ -3,7 +3,15 @@ import { pipeline } from '@xenova/transformers';
 import { prisma } from '../db';
 import { type AuthenticatedRequest } from '../lib/auth';
 import { getCollection } from '../lib/chroma';
-import { extractJson, invokeLlm, truncateContent } from '../lib/llm';
+import { extractJson, invokeLlm, LlmUpstreamError, truncateContent } from '../lib/llm';
+
+function sendAiError(res: any, error: unknown, fallbackMessage: string) {
+  if (error instanceof LlmUpstreamError) {
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
+  res.status(500).json({ error: fallbackMessage });
+}
 
 const router = Router();
 
@@ -161,7 +169,7 @@ Answer:
     res.status(200).json({ answer, contextChunks: relevantDocs.length });
   } catch (error) {
     console.error('Query error:', error);
-    res.status(500).json({ error: 'Failed to answer question.' });
+    sendAiError(res, error, 'Failed to answer question.');
   }
 });
 
@@ -195,7 +203,7 @@ Summary:
     res.status(200).json({ summary });
   } catch (error) {
     console.error('Summarize error:', error);
-    res.status(500).json({ error: 'Failed to generate summary.' });
+    sendAiError(res, error, 'Failed to generate summary.');
   }
 });
 
@@ -236,7 +244,9 @@ ${truncateContent(content)}
           card &&
           typeof card === 'object' &&
           typeof card.question === 'string' &&
-          typeof card.answer === 'string'
+          typeof card.answer === 'string' &&
+          card.question.trim().length > 0 &&
+          card.answer.trim().length > 0
       )
     ) {
       res.status(502).json({ error: 'AI returned flashcards in an unexpected format.' });
@@ -246,7 +256,7 @@ ${truncateContent(content)}
     res.status(200).json({ flashcards: parsed });
   } catch (error) {
     console.error('Flashcards error:', error);
-    res.status(500).json({ error: 'Failed to generate flashcards.' });
+    sendAiError(res, error, 'Failed to generate flashcards.');
   }
 });
 
@@ -283,7 +293,7 @@ ${truncateContent(content)}
     res.status(200).json({ questions: parsed });
   } catch (error) {
     console.error('Revision generate error:', error);
-    res.status(500).json({ error: 'Failed to generate revision questions.' });
+    sendAiError(res, error, 'Failed to generate revision questions.');
   }
 });
 
@@ -366,7 +376,7 @@ Example:
     res.status(200).json({ grades: parsed });
   } catch (error) {
     console.error('Revision grade error:', error);
-    res.status(500).json({ error: 'Failed to grade revision answers.' });
+    sendAiError(res, error, 'Failed to grade revision answers.');
   }
 });
 
@@ -429,7 +439,7 @@ Lexi:
     res.status(200).json({ answer });
   } catch (error) {
     console.error('Companion chat error:', error);
-    res.status(500).json({ error: 'Failed to generate companion response.' });
+    sendAiError(res, error, 'Failed to generate companion response.');
   }
 });
 
